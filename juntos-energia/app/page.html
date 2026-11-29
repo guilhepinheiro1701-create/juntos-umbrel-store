@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14183a">
+<title>juntos Energia</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<style>
+:root {
+  --night: #0d1030;
+  --indigo: #2b3a8f;
+  --violet: #5a2f8c;
+  --amber: #ffb547;
+  --amber-soft: #ffd27a;
+  --mint: #6ee7b7;
+  --rose: #ff8a8a;
+  --text: rgba(255,255,255,.96);
+  --text-2: rgba(255,255,255,.66);
+  --text-3: rgba(255,255,255,.42);
+  --glass: rgba(255,255,255,.075);
+  --glass-strong: rgba(255,255,255,.12);
+  --edge: rgba(255,255,255,.16);
+  --r-widget: 26px;
+  --r-control: 14px;
+  --ease: cubic-bezier(.2,.8,.2,1);
+  --spring: cubic-bezier(.34,1.4,.5,1);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  font-family: Inter, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  font-feature-settings: "cv11", "ss01", "tnum";
+  color: var(--text);
+  background: var(--night);
+  overflow-x: hidden;
+}
+
+/* ---- wallpaper: slow aurora behind the glass ---- */
+.wall { position: fixed; inset: 0; z-index: -1; overflow: hidden;
+  background: radial-gradient(120% 90% at 50% 0%, #1b2160 0%, var(--night) 60%); }
+.blob { position: absolute; border-radius: 50%; filter: blur(70px); opacity: .7; will-change: transform; }
+.b1 { width: 58vmax; height: 58vmax; left: -14vmax; top: -18vmax; background: var(--indigo); animation: drift1 38s ease-in-out infinite alternate; }
+.b2 { width: 48vmax; height: 48vmax; right: -16vmax; top: 8vmax; background: var(--violet); animation: drift2 46s ease-in-out infinite alternate; }
+.b3 { width: 30vmax; height: 30vmax; right: 18vmax; top: -6vmax; background: #b8752a; opacity: .45; animation: drift3 52s ease-in-out infinite alternate; }
+.b4 { width: 40vmax; height: 40vmax; left: 10vmax; bottom: -22vmax; background: #1f5c7a; opacity: .5; animation: drift2 60s ease-in-out infinite alternate-reverse; }
+.grain { position: absolute; inset: 0; opacity: .06; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E"); }
+@keyframes drift1 { to { transform: translate(8vmax, 6vmax) scale(1.08); } }
+@keyframes drift2 { to { transform: translate(-7vmax, 9vmax) scale(.94); } }
+@keyframes drift3 { to { transform: translate(-10vmax, 5vmax) scale(1.15); } }
+body.asleep .wall { filter: brightness(.45) saturate(.7); transition: filter 1.2s var(--ease); }
+
+/* ---- liquid glass ---- */
+.glass {
+  position: relative;
+  background: linear-gradient(160deg, rgba(255,255,255,.13), rgba(255,255,255,.04) 45%, rgba(255,255,255,.07));
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  backdrop-filter: blur(28px) saturate(170%);
+  border-radius: var(--r-widget);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.28), inset 0 -1px 0 rgba(255,255,255,.05), 0 18px 50px -18px rgba(0,0,0,.55);
+  isolation: isolate;
+}
+.glass::before { /* edge light that bends around the corners */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: linear-gradient(140deg, rgba(255,255,255,.55), rgba(255,255,255,.06) 35%, rgba(255,255,255,0) 60%, rgba(255,255,255,.22));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+}
+
+/* ---- page ---- */
+main { max-width: 1060px; margin: 0 auto; padding: max(28px, env(safe-area-inset-top)) 20px 140px; }
+header.top { text-align: center; margin: 18px 0 30px; }
+.greet { font-size: clamp(30px, 5vw, 44px); font-weight: 600; letter-spacing: -.025em; margin: 0; }
+.clock { margin-top: 6px; color: var(--text-2); font-size: 15px; }
+
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(12, 1fr); }
+.w { padding: 20px 22px; }
+.w h2 { margin: 0 0 14px; font-size: 14px; font-weight: 500; color: var(--text-2); letter-spacing: 0; }
+.span-7 { grid-column: span 7; } .span-5 { grid-column: span 5; } .span-12 { grid-column: span 12; }
+.span-4 { grid-column: span 4; } .span-8 { grid-column: span 8; } .span-6 { grid-column: span 6; }
+@media (max-width: 860px) { .grid > * { grid-column: span 12 !important; } }
+
+/* ---- hero dial ---- */
+.hero { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 26px; align-items: center; padding: 26px; }
+@media (max-width: 560px) { .hero { grid-template-columns: 1fr; justify-items: center; text-align: center; } }
+.dial { width: 100%; max-width: 300px; aspect-ratio: 1; position: relative; }
+.dial svg { width: 100%; height: 100%; overflow: visible; }
+.dial .track { stroke: rgba(255,255,255,.1); }
+.dial .arc { stroke: url(#arcGrad); stroke-linecap: round; transition: stroke-dashoffset 1.4s var(--ease), stroke-dasharray 1.4s var(--ease); filter: drop-shadow(0 0 10px rgba(255,181,71,.45)); }
+.dial .tick { fill: var(--text-3); font-size: 10px; text-anchor: middle; dominant-baseline: middle; }
+.dial .now { fill: #fff; filter: drop-shadow(0 0 6px #fff); transition: transform 1s var(--ease); }
+.dial .now-halo { fill: #fff; opacity: .25; transform-origin: center; transform-box: fill-box; animation: halo 2.6s ease-out infinite; }
+@keyframes halo { from { transform: scale(1); opacity: .35; } to { transform: scale(3.2); opacity: 0; } }
+.dial-center { position: absolute; inset: 22%; display: grid; place-content: center; text-align: center; }
+.state { font-size: 26px; font-weight: 600; letter-spacing: -.02em; }
+.state-sub { color: var(--text-2); font-size: 13px; margin-top: 4px; }
+
+.hero-copy .big { font-size: clamp(26px, 3.4vw, 34px); font-weight: 600; letter-spacing: -.02em; line-height: 1.15; margin: 0; }
+.hero-copy .big small { display: block; font-size: 15px; font-weight: 400; color: var(--text-2); letter-spacing: 0; margin-top: 8px; }
+.countdown { font-variant-numeric: tabular-nums; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+@media (max-width: 560px) { .chips { justify-content: center; } }
+.chip { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 999px; font-size: 13px;
+  background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
+.chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 10px var(--mint); }
+.chip.warn .dot { background: var(--rose); box-shadow: 0 0 10px var(--rose); }
+.chip.mute .dot { background: var(--text-3); box-shadow: none; }
+
+/* ---- widgets ---- */
+.money { font-size: 38px; font-weight: 600; letter-spacing: -.03em; line-height: 1; }
+.money span { font-size: 15px; font-weight: 400; color: var(--text-2); letter-spacing: 0; margin-left: 4px; }
+.bars { margin-top: 18px; display: grid; gap: 10px; }
+.bar-row { display: grid; grid-template-columns: 96px 1fr 76px; gap: 10px; align-items: center; font-size: 13px; color: var(--text-2); }
+.bar-row b { color: var(--text); font-weight: 500; text-align: right; }
+.bar { height: 8px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: inherit; width: 0; transition: width 1.1s var(--ease); }
+.bar .always { background: linear-gradient(90deg, #9aa3c7, #c7cbe0); }
+.bar .plan { background: linear-gradient(90deg, var(--amber), var(--amber-soft)); }
+.fine { color: var(--text-3); font-size: 12px; margin: 14px 0 0; line-height: 1.45; }
+.save-badge { display: inline-block; margin-top: 10px; padding: 4px 10px; border-radius: 99px; font-size: 12.5px; color: #10251c; background: var(--mint); font-weight: 600; }
+
+.week { display: grid; gap: 9px; }
+.wk { display: grid; grid-template-columns: 70px 1fr 104px; gap: 12px; align-items: center; font-size: 13.5px; }
+.wk .name { color: var(--text-2); }
+.wk.today .name { color: var(--text); font-weight: 600; }
+.wk .lane { position: relative; height: 10px; border-radius: 99px; background: rgba(255,255,255,.07); overflow: hidden; }
+.wk .lane i { position: absolute; top: 0; bottom: 0; border-radius: 99px; background: linear-gradient(90deg, var(--amber), var(--amber-soft)); transform-origin: left; animation: grow .9s var(--ease) both; }
+.wk .lane .nowline { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #fff; border-radius: 2px; box-shadow: 0 0 8px #fff; }
+.wk .hrs { text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.wk.off .hrs { color: var(--text-3); }
+@keyframes grow { from { transform: scaleX(0); } }
+.axis { display: grid; grid-template-columns: 70px 1fr 104px; gap: 12px; font-size: 11px; color: var(--text-3); margin-top: 4px; }
+.axis div:nth-child(2) { display: flex; justify-content: space-between; }
+
+.metric { font-size: 28px; font-weight: 600; letter-spacing: -.02em; }
+.metric span { font-size: 14px; color: var(--text-2); font-weight: 400; margin-left: 4px; }
+.spark { width: 100%; height: 46px; margin-top: 10px; }
+.spark path { fill: none; stroke: var(--mint); stroke-width: 2; stroke-linejoin: round; }
+.spark .area { fill: url(#sparkGrad); stroke: none; }
+
+.log { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow: auto; scrollbar-width: thin; }
+.log li { display: grid; grid-template-columns: 92px 1fr; gap: 12px; padding: 9px 0; font-size: 13.5px; border-top: 1px solid rgba(255,255,255,.06); }
+.log li:first-child { border-top: 0; }
+.log time { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.empty { color: var(--text-3); font-size: 13.5px; }
+
+/* ---- dock ---- */
+.dock { position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  display: flex; gap: 8px; padding: 9px; border-radius: 26px; z-index: 20; }
+.dock button { position: relative; display: grid; justify-items: center; gap: 5px; min-width: 78px; padding: 10px 12px 8px;
+  border: 0; border-radius: 18px; background: transparent; color: var(--text); font: inherit; font-size: 12px; cursor: pointer;
+  transition: transform .35s var(--spring), background .2s; }
+.dock button:hover { background: rgba(255,255,255,.1); transform: translateY(-4px) scale(1.06); }
+.dock button:active { transform: scale(.94); }
+.dock .ico { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center;
+  background: linear-gradient(160deg, rgba(255,255,255,.22), rgba(255,255,255,.06)); box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 6px 16px -6px rgba(0,0,0,.6); }
+.dock .primary .ico { background: linear-gradient(160deg, #ffd27a, #ff9f2e); color: #3a2200; box-shadow: inset 0 1px 0 rgba(255,255,255,.6), 0 8px 22px -6px rgba(255,159,46,.7); }
+.dock svg { width: 22px; height: 22px; }
+.dock .sep { width: 1px; margin: 10px 2px; background: rgba(255,255,255,.14); }
+@media (max-width: 480px) { .dock { gap: 2px; padding: 7px; } .dock button { min-width: 0; padding: 8px 6px 6px; font-size: 11px; white-space: nowrap; } .dock .ico { width: 40px; height: 40px; } }
+
+/* ---- sheets (open like an Umbrel app) ---- */
+.scrim { position: fixed; inset: 0; z-index: 30; background: rgba(6,8,24,.35); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  opacity: 0; pointer-events: none; transition: opacity .35s var(--ease); }
+.scrim.on { opacity: 1; pointer-events: auto; }
+.sheet { position: fixed; left: 50%; bottom: 0; z-index: 31; width: min(720px, 100%); max-height: 88vh; overflow: auto;
+  transform: translate(-50%, 104%); transition: transform .55s var(--spring); border-radius: 30px 30px 0 0;
+  padding: 10px 26px max(26px, env(safe-area-inset-bottom)); background: linear-gradient(170deg, rgba(40,44,92,.82), rgba(24,22,58,.9)); }
+.sheet.on { transform: translate(-50%, 0); }
+.sheet .grab { width: 44px; height: 5px; border-radius: 9px; background: rgba(255,255,255,.3); margin: 4px auto 18px; }
+.sheet h3 { margin: 0 0 4px; font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
+.sheet .lede { margin: 0 0 20px; color: var(--text-2); font-size: 14px; }
+.sheet .close { position: absolute; right: 18px; top: 16px; }
+.small-sheet { width: min(460px, 100%); }
+
+.rows { display: grid; gap: 4px; }
+.day { display: grid; grid-template-columns: 52px 92px 1fr; gap: 14px; align-items: center; padding: 10px 12px; border-radius: 16px; transition: background .2s, opacity .2s; }
+.day:hover { background: rgba(255,255,255,.05); }
+.day.off .times { opacity: .4; }
+.times { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; transition: opacity .25s; color: var(--text-2); font-size: 13px; }
+.day .n { font-weight: 500; }
+.section { margin-top: 22px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,.08); display: grid; gap: 14px; }
+.line { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.line p { margin: 0; font-size: 14.5px; }
+.line p small { display: block; color: var(--text-3); font-size: 12.5px; margin-top: 2px; }
+
+/* controls */
+.switch { position: relative; width: 46px; height: 28px; flex: none; }
+.switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+.switch span { position: absolute; inset: 0; border-radius: 99px; background: rgba(255,255,255,.16); transition: background .3s var(--ease); }
+.switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff;
+  box-shadow: 0 2px 6px rgba(0,0,0,.35); transition: transform .4s var(--spring), width .2s; }
+.switch input:checked + span { background: var(--amber); }
+.switch input:checked + span::after { transform: translateX(18px); }
+.switch input:active + span::after { width: 27px; }
+.switch input:focus-visible + span { outline: 2px solid #fff; outline-offset: 2px; }
+
+.field { background: rgba(255,255,255,.08); color: var(--text); border: 0; border-radius: var(--r-control); padding: 9px 12px;
+  font: inherit; font-size: 14.5px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); transition: box-shadow .2s; font-variant-numeric: tabular-nums; }
+.field:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--amber-soft); }
+input[type=time].field::-webkit-calendar-picker-indicator { filter: invert(1); opacity: .5; }
+.field.num { width: 96px; text-align: right; }
+
+.seg { display: inline-flex; padding: 3px; border-radius: 13px; background: rgba(255,255,255,.08); gap: 2px; flex-wrap: wrap; }
+.seg button { border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 13.5px; padding: 7px 12px; border-radius: 10px; cursor: pointer; transition: background .25s var(--ease), color .2s; }
+.seg button[aria-pressed=true] { background: rgba(255,255,255,.9); color: #1b1d3a; font-weight: 600; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+
+.btn { border: 0; border-radius: 14px; padding: 12px 18px; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+  transition: transform .3s var(--spring), filter .2s, opacity .2s; }
+.btn:active { transform: scale(.96); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn-amber { background: linear-gradient(160deg, #ffd27a, #ff9f2e); color: #3a2200; box-shadow: 0 10px 24px -10px rgba(255,159,46,.8), inset 0 1px 0 rgba(255,255,255,.6); }
+.btn-ghost { background: rgba(255,255,255,.1); color: var(--text); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+.icon-btn { width: 36px; height: 36px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer; background: rgba(255,255,255,.1); color: var(--text); }
+.actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 24px; flex-wrap: wrap; }
+button:focus-visible, .field:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+.durs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.durs button { padding: 16px 8px; border-radius: 18px; border: 0; cursor: pointer; font: inherit; color: var(--text);
+  background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); transition: transform .3s var(--spring), background .2s; }
+.durs button:hover { background: rgba(255,255,255,.14); transform: translateY(-2px); }
+.durs b { display: block; font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
+.durs small { color: var(--text-2); font-size: 12px; }
+.custom { display: flex; gap: 10px; align-items: center; margin-top: 14px; color: var(--text-2); font-size: 14px; flex-wrap: wrap; }
+
+/* ---- toast & dialog ---- */
+.toast { position: fixed; top: max(16px, env(safe-area-inset-top)); left: 50%; z-index: 50; padding: 12px 18px; border-radius: 18px; font-size: 14px;
+  transform: translate(-50%, -140%); transition: transform .5s var(--spring); display: flex; gap: 10px; align-items: center; max-width: calc(100% - 32px); }
+.toast.on { transform: translate(-50%, 0); }
+.toast .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mint); flex: none; }
+.toast.bad .dot { background: var(--rose); }
+.dialog { position: fixed; left: 50%; top: 50%; z-index: 41; width: min(400px, calc(100% - 32px)); padding: 24px;
+  transform: translate(-50%, -46%) scale(.94); opacity: 0; pointer-events: none; transition: transform .4s var(--spring), opacity .25s; background: rgba(36,38,84,.86); }
+.dialog.on { transform: translate(-50%, -50%) scale(1); opacity: 1; pointer-events: auto; }
+.dialog h3 { margin: 0 0 8px; font-size: 18px; }
+.dialog p { margin: 0; color: var(--text-2); font-size: 14.5px; line-height: 1.5; }
+
+/* ---- asleep overlay ---- */
+.night { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; text-align: center; padding: 24px;
+  background: radial-gradient(60% 50% at 50% 40%, rgba(40,30,90,.55), rgba(5,6,20,.92)); opacity: 0; pointer-events: none; transition: opacity 1s var(--ease); }
+.night.on { opacity: 1; pointer-events: auto; }
+.moon { width: 120px; height: 120px; margin: 0 auto 26px; border-radius: 50%; box-shadow: inset -28px -10px 0 0 #ffd27a; filter: drop-shadow(0 0 30px rgba(255,210,122,.5)); transform: rotate(-20deg); animation: float 6s ease-in-out infinite; }
+@keyframes float { 50% { transform: rotate(-14deg) translateY(-8px); } }
+.night h2 { margin: 0; font-size: clamp(28px, 6vw, 44px); font-weight: 600; letter-spacing: -.025em; }
+.night p { color: var(--text-2); margin: 10px 0 0; font-size: 16px; }
+
+/* entrance: one orchestrated moment */
+.rise { opacity: 0; transform: translateY(14px) scale(.985); animation: rise .8s var(--ease) forwards; }
+@keyframes rise { to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .rise { opacity: 1; transform: none; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass { background: rgba(30,32,74,.92); }
+}
+</style>
+</head>
+<body>
+<div class="wall" aria-hidden="true"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><div class="blob b4"></div><div class="grain"></div></div>
+
+<main>
+  <header class="top rise">
+    <h1 class="greet" id="greet">Olá</h1>
+    <div class="clock" id="clock">Conectando ao Umbrel…</div>
+  </header>
+
+  <div class="grid">
+    <section class="glass hero span-12 rise" style="animation-delay:.08s" aria-label="Situação agora">
+      <div class="dial">
+        <svg viewBox="0 0 240 240" role="img" aria-label="Relógio de 24 horas com o horário de dormir de hoje">
+          <defs>
+            <linearGradient id="arcGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe2a3"/><stop offset="1" stop-color="#ff9f2e"/></linearGradient>
+            <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6ee7b7" stop-opacity=".35"/><stop offset="1" stop-color="#6ee7b7" stop-opacity="0"/></linearGradient>
+          </defs>
+          <circle class="track" cx="120" cy="120" r="96" fill="none" stroke-width="16"/>
+          <g id="arcs" transform="rotate(-90 120 120)"></g>
+          <g id="ticks"></g>
+          <g id="nowMark"><circle class="now-halo" r="6"/><circle class="now" r="6"/></g>
+        </svg>
+        <div class="dial-center"><div class="state" id="state">…</div><div class="state-sub" id="stateSub"></div></div>
+      </div>
+      <div class="hero-copy">
+        <p class="big" id="heroBig">Lendo a agenda…<small id="heroSmall"></small></p>
+        <div class="chips" id="chips"></div>
+      </div>
+    </section>
+
+    <section class="glass w span-7 rise" style="animation-delay:.16s">
+      <h2>Semana</h2>
+      <div class="week" id="week"></div>
+      <div class="axis"><div></div><div><span>0h</span><span>6h</span><span>12h</span><span>18h</span><span>24h</span></div><div></div></div>
+    </section>
+
+    <section class="glass w span-5 rise" style="animation-delay:.22s">
+      <h2>Conta de luz do Umbrel</h2>
+      <div class="money" id="money">R$ –<span>por mês</span></div>
+      <div id="saveBadge"></div>
+      <div class="bars">
+        <div class="bar-row"><span>Sempre ligado</span><div class="bar"><i class="always" id="barAlways"></i></div><b id="valAlways">–</b></div>
+        <div class="bar-row"><span>Com a agenda</span><div class="bar"><i class="plan" id="barPlan"></i></div><b id="valPlan">–</b></div>
+      </div>
+      <p class="fine" id="costFine"></p>
+    </section>
+
+    <section class="glass w span-4 rise" style="animation-delay:.28s">
+      <h2>Rede agora</h2>
+      <div class="metric" id="net">–<span>KB/s</span></div>
+      <svg class="spark" id="spark" viewBox="0 0 200 46" preserveAspectRatio="none" aria-hidden="true"><path class="area" d=""/><path class="line" d=""/></svg>
+      <p class="fine" id="netFine">Acima do limite conta como download em andamento.</p>
+    </section>
+
+    <section class="glass w span-4 rise" style="animation-delay:.32s">
+      <h2>Este mês, medido</h2>
+      <div class="metric" id="monthKwh">–<span>kWh</span></div>
+      <p class="fine" id="monthFine"></p>
+    </section>
+
+    <section class="glass w span-4 rise" style="animation-delay:.36s">
+      <h2>Histórico</h2>
+      <ul class="log" id="log"></ul>
+    </section>
+  </div>
+</main>
+
+<nav class="dock glass" aria-label="Ações">
+  <button class="primary" id="btnNow" type="button"><span class="ico"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M14.5 3.2a8.8 8.8 0 1 0 6.3 12.9 7.3 7.3 0 0 1-6.3-12.9z"/></svg></span>Dormir agora</button>
+  <button id="btnFor" type="button"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2.5h6"/></svg></span>Dormir por</button>
+  <span class="sep" aria-hidden="true"></span>
+  <button id="btnAgenda" type="button"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></span>Agenda</button>
+  <button id="btnCost" type="button"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/></svg></span>Tarifa</button>
+</nav>
+
+<div class="scrim" id="scrim"></div>
+
+<section class="sheet glass" id="sheetAgenda" role="dialog" aria-modal="true" aria-labelledby="tAgenda">
+  <div class="grab"></div>
+  <button class="icon-btn close" data-close type="button" aria-label="Fechar"><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg></button>
+  <h3 id="tAgenda">Agenda</h3>
+  <p class="lede">Horário de Brasília. Se acordar vier antes de dormir, ele acorda no dia seguinte.</p>
+  <div class="rows" id="days"></div>
+  <div class="section">
+    <div class="line"><p>Esperar quem está assistindo<small>Não dorme enquanto houver alguém vendo algo no juntos.</small></p><label class="switch"><input type="checkbox" id="cw"><span></span></label></div>
+    <div class="line"><p>Esperar downloads<small>Adia enquanto a rede passar do limite. Se chegar a hora de acordar, pula a noite.</small></p><label class="switch"><input type="checkbox" id="cd"><span></span></label></div>
+    <div class="line"><p>Limite de download<small>Média do último minuto.</small></p><span><input class="field num" type="number" id="kb" min="1" step="50"> <span style="color:var(--text-2);font-size:13px">KB/s</span></span></div>
+  </div>
+  <div class="actions"><button class="btn btn-ghost" data-close type="button">Cancelar</button><button class="btn btn-amber" id="saveAgenda" type="button">Salvar agenda</button></div>
+</section>
+
+<section class="sheet glass" id="sheetCost" role="dialog" aria-modal="true" aria-labelledby="tCost">
+  <div class="grab"></div>
+  <button class="icon-btn close" data-close type="button" aria-label="Fechar"><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg></button>
+  <h3 id="tCost">Tarifa da Light</h3>
+  <p class="lede">Use o “valor por kWh com tributos” da sua conta. O padrão, R$ 1,20, é uma estimativa da classe residencial B1 em 2026.</p>
+  <div class="section" style="margin-top:0;padding-top:0;border:0">
+    <div class="line"><p>Tarifa por kWh<small>Com ICMS, PIS e COFINS.</small></p><span><span style="color:var(--text-2);font-size:13px">R$</span> <input class="field num" type="number" id="tar" step="0.01" min="0.01"></span></div>
+    <div class="line" style="flex-wrap:wrap"><p>Bandeira do mês</p><div class="seg" id="band" role="group" aria-label="Bandeira tarifária"></div></div>
+    <div class="line"><p>Consumo acordado<small>0 mede pela CPU e soma 10 W do resto do notebook.</small></p><span><input class="field num" type="number" id="wa" step="1" min="0"> <span style="color:var(--text-2);font-size:13px">W</span></span></div>
+    <div class="line"><p>Consumo dormindo</p><span><input class="field num" type="number" id="ws" step="0.1" min="0"> <span style="color:var(--text-2);font-size:13px">W</span></span></div>
+  </div>
+  <p class="fine">Não entram a taxa de iluminação pública nem o custo de disponibilidade, que você paga de qualquer forma.</p>
+  <div class="actions"><button class="btn btn-ghost" data-close type="button">Cancelar</button><button class="btn btn-amber" id="saveCost" type="button">Salvar tarifa</button></div>
+</section>
+
+<section class="sheet glass small-sheet" id="sheetFor" role="dialog" aria-modal="true" aria-labelledby="tFor">
+  <div class="grab"></div>
+  <button class="icon-btn close" data-close type="button" aria-label="Fechar"><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg></button>
+  <h3 id="tFor">Dormir por</h3>
+  <p class="lede">O Umbrel acorda sozinho no fim do tempo.</p>
+  <div class="durs" id="durs"></div>
+  <div class="custom"><span>Outro tempo</span><input class="field num" type="number" id="hours" min="0.02" step="0.5" value="3"><span>horas</span><button class="btn btn-ghost" id="forCustom" type="button" style="padding:9px 14px">Dormir</button></div>
+</section>
+
+<div class="dialog glass" id="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dTitle" aria-describedby="dText">
+  <h3 id="dTitle">Dormir mesmo assim?</h3>
+  <p id="dText"></p>
+  <div class="actions"><button class="btn btn-ghost" id="dNo" type="button">Esperar</button><button class="btn btn-amber" id="dYes" type="button">Dormir agora</button></div>
+</div>
+
+<div class="toast glass" id="toast" role="status" aria-live="polite"><span class="dot"></span><span id="toastText"></span></div>
+
+<div class="night" id="night" aria-live="polite">
+  <div><div class="moon" aria-hidden="true"></div><h2>Dormindo</h2><p id="nightText"></p></div>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var S = null, edited = null, net = [], offset = 0, skew = 0, asleepUntil = 0, sheetOpen = null, lastFocus = null;
+  var DAYN = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'];
+  var BANDS = { verde: 'Verde', amarela: 'Amarela', vermelha1: 'Vermelha 1', vermelha2: 'Vermelha 2' };
+  var C = 2 * Math.PI * 96;
+  var brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function api(url, body) {
+    return fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {})
+      .then(function (r) { return r.json().then(function (d) { d._status = r.status; return d; }); });
+  }
+  // Brasília wall clock, whatever zone this browser is in.
+  function br(ms) { var d = new Date(ms + offset * 60000); return { h: d.getUTCHours(), m: d.getUTCMinutes(), wd: (d.getUTCDay() + 6) % 7, d: d }; }
+  function nowMs() { return Date.now() + skew; }
+  function hm(ms) { var b = br(ms); return String(b.h).padStart(2, '0') + ':' + String(b.m).padStart(2, '0'); }
+  function mins(t) { var p = t.split(':'); return +p[0] * 60 + +p[1]; }
+  function dur(ms) {
+    var m = Math.max(0, Math.round(ms / 60000)), h = Math.floor(m / 60); m = m % 60;
+    if (h && m) return h + ' h ' + m + ' min'; if (h) return h + ' h'; return m + ' min';
+  }
+  function dayLabel(ms) {
+    var a = br(ms), b = br(nowMs());
+    var diff = Math.round((Date.UTC(a.d.getUTCFullYear(), a.d.getUTCMonth(), a.d.getUTCDate()) - Date.UTC(b.d.getUTCFullYear(), b.d.getUTCMonth(), b.d.getUTCDate())) / 864e5);
+    if (diff === 0) return 'hoje'; if (diff === 1) return 'amanhã';
+    return DAYN[a.wd].toLowerCase();
+  }
+
+  function toast(text, bad) {
+    var t = $('toast'); $('toastText').textContent = text; t.classList.toggle('bad', !!bad); t.classList.add('on');
+    clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.remove('on'); }, 3800);
+  }
+
+  // ---- sheets ----
+  function open(id) {
+    lastFocus = document.activeElement; sheetOpen = $(id);
+    if (id === 'sheetAgenda' || id === 'sheetCost') { edited = JSON.parse(JSON.stringify(S.config)); fillForms(); }
+    $('scrim').classList.add('on'); sheetOpen.classList.add('on');
+    setTimeout(function () { var f = sheetOpen.querySelector('input,button.btn-amber,.durs button'); if (f) f.focus(); }, 300);
+  }
+  function close() {
+    if (!sheetOpen) return; sheetOpen.classList.remove('on'); $('scrim').classList.remove('on'); sheetOpen = null;
+    if (lastFocus) lastFocus.focus();
+  }
+  document.querySelectorAll('[data-close]').forEach(function (b) { b.onclick = close; });
+  $('scrim').onclick = close;
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { if ($('dialog').classList.contains('on')) dialog(false); else close(); } });
+
+  // ---- dial ----
+  function drawTicks() {
+    var g = $('ticks');
+    [0, 6, 12, 18].forEach(function (h) {
+      var a = (h / 24) * 2 * Math.PI - Math.PI / 2, r = 70;
+      var t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      t.setAttribute('class', 'tick'); t.setAttribute('x', 120 + r * Math.cos(a)); t.setAttribute('y', 120 + r * Math.sin(a)); t.textContent = h + 'h';
+      g.appendChild(t);
+    });
+  }
+  function todaySegments(cfg, wd) {
+    // Minutes of today that fall asleep: today's window plus yesterday's spill.
+    var segs = [], y = cfg.days[(wd + 6) % 7], t = cfg.days[wd];
+    if (y.enabled && mins(y.wake) <= mins(y.sleep)) segs.push([0, mins(y.wake)]);
+    if (t.enabled) {
+      if (mins(t.wake) > mins(t.sleep)) segs.push([mins(t.sleep), mins(t.wake)]);
+      else segs.push([mins(t.sleep), 1440]);
+    }
+    return segs;
+  }
+  function drawArcs(segs) {
+    var g = $('arcs'), have = g.querySelectorAll('circle');
+    while (have.length < segs.length) { var c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('class', 'arc'); c.setAttribute('cx', 120); c.setAttribute('cy', 120); c.setAttribute('r', 96);
+      c.setAttribute('fill', 'none'); c.setAttribute('stroke-width', 16); c.style.strokeDasharray = '0 ' + C; g.appendChild(c); have = g.querySelectorAll('circle'); }
+    have.forEach(function (c, i) {
+      var s = segs[i];
+      requestAnimationFrame(function () {
+        if (!s) { c.style.strokeDasharray = '0 ' + C; return; }
+        var len = (s[1] - s[0]) / 1440 * C;
+        c.style.strokeDasharray = len + ' ' + C; c.style.strokeDashoffset = -(s[0] / 1440 * C);
+      });
+    });
+  }
+  function placeNow() {
+    var b = br(nowMs()), f = (b.h * 60 + b.m) / 1440, a = f * 2 * Math.PI - Math.PI / 2;
+    $('nowMark').setAttribute('transform', 'translate(' + (120 + 96 * Math.cos(a)) + ' ' + (120 + 96 * Math.sin(a)) + ')');
+  }
+
+  // ---- render ----
+  function render() {
+    var s = S, c = s.costs, b = br(nowMs());
+    $('greet').textContent = b.h < 5 ? 'Boa madrugada' : b.h < 12 ? 'Bom dia' : b.h < 18 ? 'Boa tarde' : 'Boa noite';
+    var date = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(b.d);
+    $('clock').textContent = date.charAt(0).toUpperCase() + date.slice(1) + ', ' + hm(nowMs()) + ' em Brasília';
+
+    drawArcs(todaySegments(s.config, b.wd)); placeNow();
+
+    var busy = s.blockers.length > 0, n = s.next;
+    $('state').textContent = s.sleeping ? 'Dormindo' : busy ? 'Ocupado' : 'Acordado';
+    $('stateSub').textContent = hm(nowMs());
+    var big = $('heroBig');
+    big.firstChild.nodeValue = '';
+    if (n && n.active) {
+      big.firstChild.nodeValue = busy ? 'Hora de dormir, mas esperando' : 'Dormindo em instantes';
+      $('heroSmall').textContent = 'A janela de hoje vai até ' + hm(n.wake_ts) + '.';
+    } else if (n) {
+      big.firstChild.nodeValue = 'Dorme ' + dayLabel(n.sleep_ts) + ' às ' + hm(n.sleep_ts);
+      $('heroSmall').innerHTML = '';
+      $('heroSmall').append('Faltam ', el('span', 'countdown', dur(n.sleep_ts - nowMs())), ', e acorda ' + dayLabel(n.wake_ts) + ' às ' + hm(n.wake_ts) + '.');
+    } else {
+      big.firstChild.nodeValue = 'Nenhuma noite agendada';
+      $('heroSmall').textContent = 'Abra a agenda e escolha os dias em que o Umbrel pode dormir.';
+    }
+    var chips = $('chips'); chips.textContent = '';
+    if (busy) s.blockers.forEach(function (r) { var ch = el('span', 'chip warn'); ch.append(el('span', 'dot'), r.charAt(0).toUpperCase() + r.slice(1)); chips.appendChild(ch); });
+    else { var ok = el('span', 'chip'); ok.append(el('span', 'dot'), 'Nada impede dormir'); chips.appendChild(ok); }
+    s.notes.forEach(function (r) { var ch = el('span', 'chip mute'); ch.append(el('span', 'dot'), r.charAt(0).toUpperCase() + r.slice(1)); chips.appendChild(ch); });
+
+    // week: rebuilt only when the schedule or the day changes, so the bars
+    // grow once instead of on every poll
+    var wk = $('week'), sig = JSON.stringify(s.config.days) + b.wd;
+    if (wk.dataset.sig === sig) { var nlx = wk.querySelector('.nowline'); if (nlx) nlx.style.left = ((b.h * 60 + b.m) / 14.4) + '%'; }
+    else { wk.dataset.sig = sig; wk.textContent = '';
+    s.config.days.forEach(function (d, i) {
+      var row = el('div', 'wk' + (d.enabled ? '' : ' off') + (i === b.wd ? ' today' : ''));
+      row.appendChild(el('span', 'name', DAYN[i]));
+      var lane = el('div', 'lane');
+      todaySegments(s.config, i).forEach(function (sg, k) {
+        var bar = el('i'); bar.style.left = (sg[0] / 14.4) + '%'; bar.style.width = ((sg[1] - sg[0]) / 14.4) + '%'; bar.style.animationDelay = (i * 40 + k * 20) + 'ms';
+        lane.appendChild(bar);
+      });
+      if (i === b.wd) { var nl = el('span', 'nowline'); nl.style.left = ((b.h * 60 + b.m) / 14.4) + '%'; lane.appendChild(nl); }
+      row.appendChild(lane);
+      var len = (mins(d.wake) - mins(d.sleep) + 1440) % 1440 || 1440;
+      row.appendChild(el('span', 'hrs', d.enabled ? d.sleep + '–' + d.wake : 'acordado'));
+      row.title = d.enabled ? 'Dorme ' + dur(len * 60000) : '';
+      wk.appendChild(row);
+    }); }
+
+    // cost
+    $('money').firstChild.nodeValue = brl.format(c.plan_brl);
+    $('valAlways').textContent = brl.format(c.always_brl); $('valPlan').textContent = brl.format(c.plan_brl);
+    var mx = Math.max(c.always_brl, 0.01);
+    $('barAlways').style.width = '100%'; $('barPlan').style.width = (c.plan_brl / mx * 100) + '%';
+    var sb = $('saveBadge'); sb.textContent = '';
+    if (c.save_brl > 0.005) sb.appendChild(el('span', 'save-badge', 'Economiza ' + brl.format(c.save_brl) + ' por mês'));
+    $('costFine').textContent = 'Acordado gasta ' + String(c.watts).replace('.', ',') + ' W (' + c.watts_source + '). ' + brl.format(c.price) + ' por kWh, bandeira ' + BANDS[s.config.bandeira].toLowerCase() + '.';
+    $('monthKwh').firstChild.nodeValue = String(c.month_kwh).replace('.', ',');
+    $('monthFine').textContent = brl.format(c.month_brl) + ' até agora: ' + String(c.month_awake_h).replace('.', ',') + ' h acordado e ' + String(c.month_sleep_h).replace('.', ',') + ' h dormindo.';
+
+    // network
+    if (s.rx_kbps != null) { net.push(s.rx_kbps); if (net.length > 40) net.shift(); }
+    $('net').firstChild.nodeValue = s.rx_kbps == null ? '–' : Math.round(s.rx_kbps).toLocaleString('pt-BR');
+    $('netFine').textContent = 'Acima de ' + s.config.download_kbps + ' KB/s conta como download em andamento.';
+    drawSpark();
+
+    // log
+    var log = $('log'); log.textContent = '';
+    if (!s.events.length) log.appendChild(el('li', 'empty', 'Nada aconteceu ainda.'));
+    s.events.slice(0, 30).forEach(function (line) {
+      var li = el('li'), stamp = line.slice(0, 14).trim(), text = line.slice(14).trim();
+      li.append(el('time', null, stamp), el('span', null, text.charAt(0).toUpperCase() + text.slice(1)));
+      log.appendChild(li);
+    });
+  }
+  function drawSpark() {
+    if (net.length < 2) return;
+    var mx = Math.max.apply(null, net.concat([S.config.download_kbps * 0.5, 1]));
+    var pts = net.map(function (v, i) { return [i / (net.length - 1) * 200, 44 - v / mx * 40]; });
+    var d = 'M' + pts.map(function (p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' L');
+    var sv = $('spark'); sv.querySelector('.line').setAttribute('d', d); sv.querySelector('.area').setAttribute('d', d + ' L200 46 L0 46 Z');
+  }
+
+  // ---- forms ----
+  function fillForms() {
+    var box = $('days'); box.textContent = '';
+    edited.days.forEach(function (d, i) {
+      var row = el('div', 'day' + (d.enabled ? '' : ' off'));
+      var sw = el('label', 'switch'), cb = el('input'); cb.type = 'checkbox'; cb.checked = d.enabled; cb.setAttribute('aria-label', 'Dormir na ' + DAYN[i].toLowerCase());
+      cb.onchange = function () { d.enabled = cb.checked; row.classList.toggle('off', !cb.checked); };
+      sw.append(cb, el('span')); row.appendChild(sw);
+      row.appendChild(el('span', 'n', DAYN[i]));
+      var t = el('div', 'times');
+      var a = el('input', 'field'); a.type = 'time'; a.value = d.sleep; a.setAttribute('aria-label', 'Dorme às'); a.onchange = function () { d.sleep = a.value; };
+      var w = el('input', 'field'); w.type = 'time'; w.value = d.wake; w.setAttribute('aria-label', 'Acorda às'); w.onchange = function () { d.wake = w.value; };
+      t.append('dorme', a, 'acorda', w); row.appendChild(t);
+      box.appendChild(row);
+    });
+    $('cw').checked = edited.check_watching; $('cd').checked = edited.check_downloads; $('kb').value = edited.download_kbps;
+    $('tar').value = edited.tarifa_kwh; $('wa').value = edited.watts_acordado; $('ws').value = edited.watts_dormindo;
+    var seg = $('band'); seg.textContent = '';
+    Object.keys(BANDS).forEach(function (k) {
+      var bt = el('button', null, BANDS[k]); bt.type = 'button'; bt.setAttribute('aria-pressed', String(k === edited.bandeira));
+      bt.onclick = function () { edited.bandeira = k; seg.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === bt)); }); };
+      seg.appendChild(bt);
+    });
+  }
+  function save(btn, okText) {
+    edited.check_watching = $('cw').checked; edited.check_downloads = $('cd').checked;
+    edited.download_kbps = parseInt($('kb').value, 10);
+    edited.tarifa_kwh = parseFloat($('tar').value); edited.watts_acordado = parseFloat($('wa').value); edited.watts_dormindo = parseFloat($('ws').value);
+    btn.disabled = true;
+    api('/api/config', edited).then(function (r) {
+      btn.disabled = false;
+      if (r.ok) { toast(okText); close(); refresh(); } else toast(r.error || 'Não deu para salvar.', true);
+    }).catch(function () { btn.disabled = false; toast('O Umbrel não respondeu. Tente de novo.', true); });
+  }
+  $('saveAgenda').onclick = function () { save(this, 'Agenda salva'); };
+  $('saveCost').onclick = function () { save(this, 'Tarifa salva'); };
+
+  // ---- sleeping ----
+  var pending = null;
+  function dialog(on, text) { $('dialog').classList.toggle('on', on); $('scrim').classList.toggle('on', on || !!sheetOpen); if (on) { $('dText').textContent = text; $('dYes').focus(); } }
+  $('dNo').onclick = function () { pending = null; dialog(false); };
+  $('dYes').onclick = function () { var p = pending; pending = null; dialog(false); if (p) { p.force = true; sleep(p); } };
+  function sleep(body) {
+    api('/api/sleep', body).then(function (r) {
+      if (r.ok) { close(); goNight(r.wake_ts); return; }
+      if (r.blocked) { pending = body; dialog(true, r.error.charAt(0).toUpperCase() + r.error.slice(1) + '. Se dormir agora, isso para até o Umbrel acordar.'); return; }
+      toast(r.error || 'Não deu para dormir.', true);
+    }).catch(function () { toast('O Umbrel não respondeu.', true); });
+  }
+  function goNight(wakeTs) {
+    asleepUntil = wakeTs; document.body.classList.add('asleep'); $('night').classList.add('on');
+    $('nightText').textContent = 'Acorda às ' + hm(wakeTs) + '. Esta página volta sozinha.';
+  }
+  function wakeUp() { if (!asleepUntil) return; asleepUntil = 0; document.body.classList.remove('asleep'); $('night').classList.remove('on'); toast('O Umbrel acordou'); }
+  $('btnNow').onclick = function () { sleep({ mode: 'now' }); };
+  $('btnFor').onclick = function () { open('sheetFor'); };
+  $('btnAgenda').onclick = function () { if (S) open('sheetAgenda'); };
+  $('btnCost').onclick = function () { if (S) open('sheetCost'); };
+  [[0.5, '30 min'], [1, '1 hora'], [2, '2 horas'], [4, '4 horas'], [6, '6 horas'], [8, '8 horas']].forEach(function (o) {
+    var bt = el('button'); bt.type = 'button'; var p = o[1].split(' ');
+    bt.append(el('b', null, p[0]), el('small', null, p[1]));
+    bt.onclick = function () { sleep({ mode: 'hours', hours: o[0] }); };
+    $('durs').appendChild(bt);
+  });
+  $('forCustom').onclick = function () { sleep({ mode: 'hours', hours: parseFloat($('hours').value) }); };
+
+  // ---- loop ----
+  function refresh() {
+    return api('/api/status').then(function (s) {
+      S = s; offset = s.tz_offset_min; skew = s.now_ts - Date.now();
+      if (s.sleeping && s.wake_ts && !asleepUntil) goNight(s.wake_ts);
+      if (!s.sleeping) wakeUp();
+      render();
+    }).catch(function () {
+      if (!asleepUntil) $('clock').textContent = 'Sem resposta do Umbrel. Tentando de novo…';
+    });
+  }
+  drawTicks(); refresh();
+  setInterval(refresh, 5000);
+  setInterval(function () { if (S) { placeNow(); } }, 30000);
+})();
+</script>
+</body>
+</html>

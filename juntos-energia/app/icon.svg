@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b3a8f"/>
+      <stop offset="0.55" stop-color="#5a2f8c"/>
+      <stop offset="1" stop-color="#1b1f4d"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.68" cy="0.3" r="0.6">
+      <stop offset="0" stop-color="#ffd27a" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#ffd27a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="moon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff3d1"/>
+      <stop offset="1" stop-color="#ffb547"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.35"/>
+      <stop offset="0.5" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
+  <rect width="256" height="256" rx="56" fill="url(#glow)"/>
+  <!-- 24h ring, with tonight's sleep arc -->
+  <circle cx="128" cy="128" r="84" fill="none" stroke="#fff" stroke-opacity="0.16" stroke-width="14"/>
+  <path d="M 128 44 A 84 84 0 0 1 200.7 86" fill="none" stroke="#ffb547" stroke-width="14" stroke-linecap="round"/>
+  <path d="M 72 70 A 84 84 0 0 1 128 44" fill="none" stroke="#ffb547" stroke-opacity="0.55" stroke-width="14" stroke-linecap="round"/>
+  <!-- crescent moon -->
+  <path d="M150 92a46 46 0 1 0 22 74a38 38 0 1 1 -22 -74z" fill="url(#moon)"/>
+  <circle cx="98" cy="104" r="4" fill="#fff" fill-opacity="0.8"/>
+  <circle cx="112" cy="84" r="2.5" fill="#fff" fill-opacity="0.6"/>
+  <rect width="256" height="256" rx="56" fill="url(#sheen)"/>
+</svg>

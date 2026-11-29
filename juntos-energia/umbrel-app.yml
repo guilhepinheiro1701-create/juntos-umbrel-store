@@ -1,0 +1,36 @@
+manifestVersion: 1
+id: juntos-energia
+name: juntos Energia
+tagline: Puts the Umbrel to sleep on a schedule and wakes it on its own
+icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-energia/icon.svg
+category: automation
+version: "1.0.0"
+port: 8098
+description: >-
+  Weekly sleep schedule for this Umbrel, in Brasília time. The machine is
+  suspended to RAM with rtcwake and woken by the RTC alarm.
+
+
+  It does not sleep while someone is watching on juntos, and it postpones
+  while a download is running. If it is still busy when the wake time comes,
+  that night is skipped. Buttons put it to sleep now or for a chosen number of
+  hours, and a panel estimates the electricity bill with the Light tariff
+  (Rio de Janeiro).
+
+
+  Note: the panel has no login, so anyone on the local network can put the
+  Umbrel to sleep.
+developer: juntos
+website: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
+submitter: juntos
+submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
+repo: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
+support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
+gallery:
+  - https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-energia/1.jpg
+releaseNotes: >-
+  First version.
+dependencies: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
