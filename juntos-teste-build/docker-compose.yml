@@ -1,0 +1,12 @@
+version: "3.7"
+
+services:
+  server:
+    # No image on purpose: umbrelOS builds it from this exact commit.
+    build:
+      context: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store.git#7729918194281a21c6677755113c6b62fcfb573b:juntos-teste-build/build
+    restart: on-failure
+    ports:
+      - "8097:8080"
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
