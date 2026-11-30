@@ -4,7 +4,7 @@ name: Teste de atualização (temporário)
 tagline: Temporary test, do not install
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-energia/icon.svg
 category: developer
-version: "1.0.0"
+version: "1.0.1"
 port: 8097
 description: >-
   Temporary app that checks whether umbrelOS can build an app from source when
