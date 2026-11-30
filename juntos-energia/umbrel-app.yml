@@ -4,7 +4,7 @@ name: juntos Energia
 tagline: Puts the Umbrel to sleep on a schedule and wakes it on its own
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-energia/icon.svg
 category: automation
-version: "1.0.1"
+version: "1.0.2"
 port: 8098
 description: >-
   Weekly sleep schedule for this Umbrel, in Brasília time. The machine is
@@ -29,9 +29,13 @@ support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
 gallery:
   - https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-energia/1.jpg
 releaseNotes: >-
-  Waits while umbrelOS is installing, updating or building an app before
-  going to sleep. The app is now built from source, so updates also bring new
-  code. Your schedule and settings are kept.
+  Nothing is built on the Umbrel anymore, so starting the app should not need
+  the internet once its image has been downloaded. Your schedule and settings
+  are kept.
+
+
+  Since 1.0.1, it also waits while umbrelOS is installing, updating or building
+  an app before going to sleep.
 dependencies: []
 path: ""
 defaultUsername: ""

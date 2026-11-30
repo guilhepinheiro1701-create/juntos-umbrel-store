@@ -12,13 +12,14 @@ https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
 
 Puts the Umbrel to sleep on a weekly schedule (`rtcwake -m mem`, Brasília time) and wakes it with the RTC alarm. It waits while someone is watching on juntos or a download is running, and estimates the electricity bill. Panel on port 8098.
 
-The code is in `juntos-energia/app/`. umbrelOS builds it on the device, so no image is published.
+The code is in `juntos-energia/app/` and runs on the official Python image, pinned to an exact version. Nothing is built on the device, and no image of ours is published.
 
 ### Releasing a new version
 
-umbrelOS updates copy `docker-compose.yml` and `umbrel-app.yml`, but not `app/`. Every release therefore takes two commits:
+umbrelOS updates copy `docker-compose.yml` and `umbrel-app.yml`, but not `app/`. That is why the code travels inside `docker-compose.yml`:
 
-1. Commit the code in `app/`.
-2. In `docker-compose.yml`, change the commit after `.git#` to the hash from step 1, and raise `version` in `umbrel-app.yml`. Commit and push both commits.
+1. Change the files in `app/`.
+2. Run `python juntos-energia/gerar-compose.py`.
+3. Raise `version` in `umbrel-app.yml`, then commit and push everything.
 
 Umbrel shows the update within about 5 minutes.
