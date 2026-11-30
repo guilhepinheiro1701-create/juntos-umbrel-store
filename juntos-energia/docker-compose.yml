@@ -2,11 +2,17 @@ version: "3.7"
 
 services:
   server:
-    image: python:3.12-slim
+    # Built by umbrelOS from this exact commit. App updates copy this file but
+    # not app/, so code that was mounted from there would never change.
+    build:
+      context: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store.git#7a7e81a90ff5006eb1831fc8d533a7e36f17ff78:juntos-energia/app
     # Host network and privileged, like Home Assistant: rtcwake needs
     # /dev/rtc0 and /sys/power/state, and the download rule reads the
     # Umbrel's own network card. The panel is served directly on port 8098.
     network_mode: host
+    # Host processes: that is how it sees umbrelOS installing or updating an
+    # app, and waits instead of suspending in the middle of a build.
+    pid: host
     privileged: true
     restart: on-failure
     stop_grace_period: 5s
@@ -15,7 +21,5 @@ services:
       ENERGIA_DATA: /data
       JUNTOS_URL: http://127.0.0.1:8099
       PYTHONUNBUFFERED: "1"
-    command: ["python", "/app/energia.py"]
     volumes:
-      - ${APP_DATA_DIR}/app:/app:ro
       - ${APP_DATA_DIR}/data:/data
