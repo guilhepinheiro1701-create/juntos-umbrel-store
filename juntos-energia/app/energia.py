@@ -3,12 +3,14 @@
 schedule, in Brasilia time, and wakes it again by the RTC alarm.
 
 It never sleeps while someone is watching on juntos (active worker leases) and
-postpones while a download is running (network receive rate above a threshold).
+postpones while a download is running (network receive rate above a threshold)
+or while umbrelOS is installing, updating or building an app.
 If a scheduled night is still blocked when its wake time arrives, that night is
 skipped.
 
 Standard library only, so the stock python:3-slim image runs it as is (Debian
-ships rtcwake in util-linux). Needs a privileged container on the host network.
+ships rtcwake in util-linux). Needs a privileged container on the host network
+and in the host PID namespace (to see umbrelOS's app operations).
 """
 
 import json
@@ -34,6 +36,13 @@ PORT = int(os.environ.get("ENERGIA_PORT", "8098"))
 DAYS = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]
 MIN_SLEEP_SECS = 60
 TICK_SECS = 20
+
+# umbrelOS runs "app-script <operation> <app>" for the whole of each phase,
+# builds included. Updates have gaps between phases, hence the grace period.
+# Read-only commands it also runs, such as "logs" and "images", do not count.
+APP_OPERATIONS = {"install", "update", "pre-patch-update", "post-patch-update",
+                  "start", "stop", "restart", "uninstall", "initialize-data-root"}
+APP_OPERATION_GRACE_SECS = 60
 
 DEFAULT_CONFIG = {
     # Python weekday(): 0 = Monday. "sleep" on that day, "wake" the same day if
@@ -67,6 +76,7 @@ state = {"sleeping": False, "done_windows": set(), "last_block": None}
 events = []
 rx_samples = []
 rapl_samples = []
+app_operation = {"at": 0.0}
 
 
 def now():
@@ -299,6 +309,10 @@ def costs(cfg):
 
 def sampler():
     while True:
+        try:
+            app_operation_recent()
+        except OSError:  # never let this stop the network and power readings
+            pass
         e = read_rapl()
         if e is not None:
             with lock:
@@ -336,9 +350,34 @@ def juntos_fleet(cfg):
         return None
 
 
+def find_app_operation(proc="/proc"):
+    """Whether umbrelOS is changing an app right now."""
+    for pid in os.listdir(proc):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(os.path.join(proc, pid, "cmdline"), "rb") as f:
+                argv = f.read().decode("utf-8", "replace").split("\0")
+        except OSError:  # it exited while we were looking
+            continue
+        for script, operation in zip(argv, argv[1:]):
+            if script.endswith("/app-script") and operation in APP_OPERATIONS:
+                return True
+    return False
+
+
+def app_operation_recent():
+    now_s = time.time()
+    if find_app_operation():
+        app_operation["at"] = now_s
+    return now_s - app_operation["at"] < APP_OPERATION_GRACE_SECS
+
+
 def blockers(cfg):
     reasons = []
     notes = []
+    if app_operation_recent():
+        reasons.append("o Umbrel está instalando, atualizando ou iniciando um app")
     if cfg["check_watching"]:
         fleet = juntos_fleet(cfg)
         if fleet is None:
