@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.0.1"
+version: "1.1.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -13,10 +13,11 @@ description: >-
 
 
   Everything runs on this Umbrel: the site, the database, your files,
-  transcription (whisper.cpp, on the CPU) and the language model (the Ollama
-  app). It uses no cloud AI and no API keys. The internet is used only when you
-  import a link (YouTube, Twitch, Kick and others) or extend a clip from one.
-  Uploading a file works offline.
+  transcription (whisper.cpp) and the language model (the Ollama app). With
+  an NVIDIA card, transcription and the final encode use it. It uses no cloud
+  AI and no API keys. The internet is used only when you import a link
+  (YouTube, Twitch, Kick and others) or extend a clip from one. Uploading a
+  file works offline.
 
 
   Before your first video, Ollama needs the model qwen3.5:4b-q4_K_M. Without
@@ -29,6 +30,8 @@ developer: ClipForge
 website: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
 dependencies:
   - ollama
+permissions:
+  - GPU
 repo: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
 support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
 port: 8794
@@ -37,7 +40,9 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Fixes uploads, which failed with "permission denied": videos and clips are
-  now kept in the app's data/files folder.
+  No separate sign-in: Umbrel's login is the only one, and the app opens
+  straight to your projects. Transcription runs on the NVIDIA card (CUDA) and
+  clips are encoded with NVENC; without a card both fall back to the CPU. The
+  language model runs entirely on the card, about 3 times faster.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store

@@ -1,7 +1,8 @@
 version: "3.7"
 
 services:
-  # Umbrel's login is on (the default). ClipForge has its own accounts behind it.
+  # Umbrel's login is on (the default) and is the only one: ClipForge runs
+  # with SINGLE_USER, without accounts of its own.
   app_proxy:
     environment:
       APP_HOST: juntos-clips_web_1
@@ -10,7 +11,7 @@ services:
   web:
     # From the registry on this Umbrel (the Portainer stack "registro", only on
     # 127.0.0.1). It has to be running when the app is installed or updated.
-    image: localhost:5000/clipforge:1.0.0@sha256:28d242d442674b3fdd961469726e6131bbb7d4c5bd1908701564cc2376bfe405
+    image: localhost:5000/clipforge:1.1.0@sha256:56d73e78aa64a5ad63a448a9d15836a56de796d6f5689f00fcf911dec786a0cb
     user: "1000:1000"
     init: true
     restart: on-failure
@@ -30,16 +31,19 @@ services:
       AUTH_SECRET: ${APP_JUNTOS_CLIPS_AUTH_SECRET}
       # Umbrel serves apps over HTTP on the home network.
       COOKIE_SECURE: "false"
+      # No ClipForge sign-in: Umbrel's own login already guards the app.
+      SINGLE_USER: "true"
       DB_ACCEPT_DATA_LOSS: "false"
       STORAGE_DRIVER: local
       STORAGE_LOCAL_DIR: /appdata/files
 
-      # One thing at a time, on the CPU.
+      # One thing at a time. The graphics card (umbrel-app.yml asks for it)
+      # does whisper and the clip encode (NVENC); without it, both use the CPU.
       WORKER_MODE: inline
       WORKER_CONCURRENCY: "1"
       RENDER_CONCURRENCY: "1"
       WORKER_EXCLUSIVE: "true"
-      RENDER_ENCODER: libx264
+      RENDER_ENCODER: auto
       LOCAL_WHISPER_THREADS: "6"
 
       # Local only. The image already sets these; they are here to be visible.
@@ -48,15 +52,19 @@ services:
       # If whisper fails, the job fails: no clips from a made-up transcript.
       TRANSCRIPTION_FALLBACK: "false"
 
-      # Umbrel's Ollama app, shared with other apps: the model is not unloaded
-      # for whisper (which does not use the GPU) and is let go after 5 minutes.
+      # Umbrel's Ollama app, shared with other apps. The card has 4 GB: the
+      # model is unloaded while whisper runs, so whisper gets the card, and is
+      # let go 5 minutes after the last call. Ollama's own estimate puts only
+      # 2.2 GB of this model on the card; all of it (3.1 GB with a 16k context)
+      # fits and writes about 3 times faster. Measured in umbrel/README.md.
       OLLAMA_BASE_URL: ${APP_OLLAMA_URL}
       OLLAMA_MODEL: qwen3.5:4b-q4_K_M
       OLLAMA_THINK: "false"
       OLLAMA_NUM_CTX: "8192"
       OLLAMA_MAX_CTX: "16384"
+      OLLAMA_NUM_GPU: "99"
       OLLAMA_KEEP_ALIVE: 5m
-      OLLAMA_UNLOAD_FOR_WHISPER: "false"
+      OLLAMA_UNLOAD_FOR_WHISPER: "true"
     # The whole data folder, and the app makes files/ in it. A mount named
     # data/storage is rewritten by umbrelOS to a root-owned home/ folder.
     volumes:
