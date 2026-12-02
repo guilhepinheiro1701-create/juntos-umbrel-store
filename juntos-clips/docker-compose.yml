@@ -32,7 +32,7 @@ services:
       COOKIE_SECURE: "false"
       DB_ACCEPT_DATA_LOSS: "false"
       STORAGE_DRIVER: local
-      STORAGE_LOCAL_DIR: /data/storage
+      STORAGE_LOCAL_DIR: /appdata/files
 
       # One thing at a time, on the CPU.
       WORKER_MODE: inline
@@ -57,8 +57,10 @@ services:
       OLLAMA_MAX_CTX: "16384"
       OLLAMA_KEEP_ALIVE: 5m
       OLLAMA_UNLOAD_FOR_WHISPER: "false"
+    # The whole data folder, and the app makes files/ in it. A mount named
+    # data/storage is rewritten by umbrelOS to a root-owned home/ folder.
     volumes:
-      - ${APP_DATA_DIR}/data/storage:/data/storage
+      - ${APP_DATA_DIR}/data:/appdata
 
   postgres:
     image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
