@@ -11,7 +11,7 @@ services:
     # Built from E:\Juntos.lol\juntosVRAM\Dockerfile and pushed to the Umbrel's own
     # registry (127.0.0.1:5000, Portainer stack "registro"). Replace the digest after
     # each push.
-    image: localhost:5000/juntosvram:0.1.0@sha256:582f6439c2b2ea556a3e6c6456d531309922e6820da176768c77f8a471eb3d2e
+    image: localhost:5000/juntosvram:0.1.2@sha256:92c7273fe6a5aff244c95acfe538f17ba727c62ed316c9d1f754fef8328dfe19
     user: "1000:1000"
     init: true
     restart: on-failure
