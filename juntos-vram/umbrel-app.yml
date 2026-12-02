@@ -3,7 +3,7 @@ id: juntos-vram
 name: juntosVRAM
 tagline: Some a VRAM do Umbrel com a do seu PC para rodar modelos maiores
 category: ai
-version: "0.1.0"
+version: "0.1.1"
 port: 7849
 description: >-
   Junta a GPU do Umbrel com a GPU do seu PC Windows para rodar um modelo de IA que não
@@ -35,5 +35,5 @@ dependencies: []
 permissions:
   - GPU
 releaseNotes: >-
-  Primeira versão.
+  Corrige a pasta de dados (agora criada para o usuário do app).
 path: ""
