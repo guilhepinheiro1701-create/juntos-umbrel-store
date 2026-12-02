@@ -1,0 +1,82 @@
+version: "3.7"
+
+services:
+  # Umbrel's login is on (the default). ClipForge has its own accounts behind it.
+  app_proxy:
+    environment:
+      APP_HOST: juntos-clips_web_1
+      APP_PORT: 3000
+
+  web:
+    # From the registry on this Umbrel (the Portainer stack "registro", only on
+    # 127.0.0.1). It has to be running when the app is installed or updated.
+    image: localhost:5000/clipforge:1.0.0@sha256:28d242d442674b3fdd961469726e6131bbb7d4c5bd1908701564cc2376bfe405
+    user: "1000:1000"
+    init: true
+    restart: on-failure
+    # Lets a render in progress finish. Anything longer is picked up again
+    # on the next start.
+    stop_grace_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Leaves room for juntos: at most half of the 12 threads, and a smaller
+    # share than the other apps when the CPU is busy.
+    cpus: 6
+    cpu_shares: 256
+    mem_limit: 6g
+    environment:
+      DATABASE_URL: postgresql://clipforge:${APP_JUNTOS_CLIPS_DB_PASSWORD}@postgres:5432/clipforge?schema=public
+      AUTH_SECRET: ${APP_JUNTOS_CLIPS_AUTH_SECRET}
+      # Umbrel serves apps over HTTP on the home network.
+      COOKIE_SECURE: "false"
+      DB_ACCEPT_DATA_LOSS: "false"
+      STORAGE_DRIVER: local
+      STORAGE_LOCAL_DIR: /data/storage
+
+      # One thing at a time, on the CPU.
+      WORKER_MODE: inline
+      WORKER_CONCURRENCY: "1"
+      RENDER_CONCURRENCY: "1"
+      WORKER_EXCLUSIVE: "true"
+      RENDER_ENCODER: libx264
+      LOCAL_WHISPER_THREADS: "6"
+
+      # Local only. The image already sets these; they are here to be visible.
+      AI_PROVIDER: ollama
+      TRANSCRIPTION_PROVIDER: local
+      # If whisper fails, the job fails: no clips from a made-up transcript.
+      TRANSCRIPTION_FALLBACK: "false"
+
+      # Umbrel's Ollama app, shared with other apps: the model is not unloaded
+      # for whisper (which does not use the GPU) and is let go after 5 minutes.
+      OLLAMA_BASE_URL: ${APP_OLLAMA_URL}
+      OLLAMA_MODEL: qwen3.5:4b-q4_K_M
+      OLLAMA_THINK: "false"
+      OLLAMA_NUM_CTX: "8192"
+      OLLAMA_MAX_CTX: "16384"
+      OLLAMA_KEEP_ALIVE: 5m
+      OLLAMA_UNLOAD_FOR_WHISPER: "false"
+    volumes:
+      - ${APP_DATA_DIR}/data/storage:/data/storage
+
+  postgres:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    user: "1000:1000"
+    restart: on-failure
+    stop_grace_period: 1m
+    cpus: 1
+    mem_limit: 512m
+    environment:
+      POSTGRES_USER: clipforge
+      POSTGRES_PASSWORD: ${APP_JUNTOS_CLIPS_DB_PASSWORD}
+      POSTGRES_DB: clipforge
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - ${APP_DATA_DIR}/data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clipforge -d clipforge"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s

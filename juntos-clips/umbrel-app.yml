@@ -1,0 +1,41 @@
+manifestVersion: 1
+id: juntos-clips
+storage:
+  dataRoot: data
+category: ai
+name: ClipForge
+version: "1.0.0"
+tagline: Turn long videos into short clips, on your own Umbrel
+icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
+description: >-
+  Transcribes a video, picks the moments worth posting, reframes them, adds
+  captions and renders MP4 clips.
+
+
+  Everything runs on this Umbrel: the site, the database, your files,
+  transcription (whisper.cpp, on the CPU) and the language model (the Ollama
+  app). It uses no cloud AI and no API keys. The internet is used only when you
+  import a link (YouTube, Twitch, Kick and others) or extend a clip from one.
+  Uploading a file works offline.
+
+
+  Before your first video, Ollama needs the model qwen3.5:4b-q4_K_M. Without
+  it, clips are picked by the built-in engine, which is also local.
+
+
+  It handles one video or clip render at a time, using at most 6 CPU threads.
+  Ollama's own CPU, GPU and memory use is not covered by that limit.
+developer: ClipForge
+website: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
+dependencies:
+  - ollama
+repo: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
+support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
+port: 8794
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+releaseNotes: ""
+submitter: juntos
+submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
