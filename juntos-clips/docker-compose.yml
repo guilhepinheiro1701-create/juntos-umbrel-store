@@ -11,7 +11,7 @@ services:
   web:
     # From the registry on this Umbrel (the Portainer stack "registro", only on
     # 127.0.0.1). It has to be running when the app is installed or updated.
-    image: localhost:5000/clipforge:1.1.0@sha256:56d73e78aa64a5ad63a448a9d15836a56de796d6f5689f00fcf911dec786a0cb
+    image: localhost:5000/clipforge:1.2.0@sha256:540d57834b5b938df4e49441cdab7db1a636c68c19188a327d0d737bfe71e001
     user: "1000:1000"
     init: true
     restart: on-failure
@@ -65,6 +65,16 @@ services:
       OLLAMA_NUM_GPU: "99"
       OLLAMA_KEEP_ALIVE: 5m
       OLLAMA_UNLOAD_FOR_WHISPER: "true"
+      # If another app holds the card, Ollama gets its own split instead of
+      # failing, and whisper retries on the CPU.
+
+      # The other choice in Settings > AI server: the juntosVRAM app, a bigger
+      # model split over this card and the PC's. Only while the PC is on; its
+      # window is fixed when the model is loaded in its panel.
+      OLLAMA_ALT_BASE_URL: http://juntos-vram_server_1:7850
+      OLLAMA_ALT_MODEL: Qwen3-14B-Q4_K_M
+      OLLAMA_ALT_LABEL: juntosVRAM (Qwen3 14B, PC + Umbrel)
+      OLLAMA_ALT_MAX_CTX: "8192"
     # The whole data folder, and the app makes files/ in it. A mount named
     # data/storage is rewritten by umbrelOS to a root-owned home/ folder.
     volumes:

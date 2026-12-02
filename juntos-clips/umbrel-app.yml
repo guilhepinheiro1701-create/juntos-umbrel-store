@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.1.0"
+version: "1.2.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,9 +40,9 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  No separate sign-in: Umbrel's login is the only one, and the app opens
-  straight to your projects. Transcription runs on the NVIDIA card (CUDA) and
-  clips are encoded with NVENC; without a card both fall back to the CPU. The
-  language model runs entirely on the card, about 3 times faster.
+  Settings has a new "AI server" choice: Umbrel's Ollama (small and fast) or
+  juntosVRAM, a bigger model on this Umbrel and your PC together. When another
+  app fills the graphics card, transcription now continues on the CPU instead
+  of failing, and Ollama keeps what fits on the card.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
