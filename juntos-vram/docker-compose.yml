@@ -1,0 +1,35 @@
+version: "3.7"
+
+services:
+  # The panel (pairing, model, speed, logs) is behind the Umbrel login.
+  app_proxy:
+    environment:
+      APP_HOST: juntos-vram_server_1
+      APP_PORT: 7849
+
+  server:
+    # Built from E:\Juntos.lol\juntosVRAM\Dockerfile and pushed to the Umbrel's own
+    # registry (127.0.0.1:5000, Portainer stack "registro"). Replace the digest after
+    # each push.
+    image: localhost:5000/juntosvram:0.1.0@sha256:582f6439c2b2ea556a3e6c6456d531309922e6820da176768c77f8a471eb3d2e
+    user: "1000:1000"
+    init: true
+    restart: on-failure
+    stop_grace_period: 10s
+    # 7850 on the LAN: the paired PC's heartbeat and the OpenAI/Ollama API for other
+    # apps. The agent answers only private LAN addresses. Never forward it on the router.
+    ports:
+      - "7850:7850"
+    environment:
+      JV_ROLE: coordinator
+      JV_NAME: Umbrel
+      JV_DATA: /data
+      JV_MODELS: /data/models
+      JV_ENGINE: /opt/llama
+      JV_ADMIN: 0.0.0.0:7849
+      JV_LAN_PORT: "7850"
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    volumes:
+      # config.json (pairing secret, chosen model) and models/*.gguf
+      - ${APP_DATA_DIR}/data:/data

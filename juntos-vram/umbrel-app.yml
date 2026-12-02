@@ -1,0 +1,39 @@
+manifestVersion: 1
+id: juntos-vram
+name: juntosVRAM
+tagline: Some a VRAM do Umbrel com a do seu PC para rodar modelos maiores
+category: ai
+version: "0.1.0"
+port: 7849
+description: >-
+  Junta a GPU do Umbrel com a GPU do seu PC Windows para rodar um modelo de IA que não
+  cabe em nenhuma das duas sozinha. Usa o llama.cpp (rpc-server) por baixo: o Umbrel
+  coordena, o PC empresta a GPU pelo app juntosVRAM para Windows.
+
+
+  Os outros apps usam a API em http://juntos-vram_server_1:7850 (compatível com OpenAI em
+  /v1 e com o Ollama em /api). Na rede local, http://<ip-do-umbrel>:7850.
+
+
+  Ganho medido (Qwen3-14B Q4_K_M, RTX 4060 8 GB + RTX 3050 4 GB, rede de 1 Gb/s): 22,8
+  tokens/s dividido, contra 9,0 no PC sozinho e 4,5 no Umbrel sozinho. Modelos que cabem
+  inteiros numa GPU ficam mais lentos se forem divididos; o modo Automático evita isso.
+
+
+  Segurança: a GPU do PC só aceita o Umbrel pareado (código de 6 dígitos e segredo
+  compartilhado). Use só na rede de casa; não abra portas no roteador.
+developer: juntos
+website: ""
+submitter: juntos
+submission: ""
+repo: ""
+support: ""
+gallery: []
+defaultUsername: ""
+defaultPassword: ""
+dependencies: []
+permissions:
+  - GPU
+releaseNotes: >-
+  Primeira versão.
+path: ""

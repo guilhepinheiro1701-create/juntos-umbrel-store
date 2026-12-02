@@ -29,3 +29,13 @@ Umbrel shows the update within about 5 minutes.
 Turns long videos into short clips, all on the Umbrel: site, database, files, transcription (whisper.cpp on the CPU) and the language model (the Ollama app, a required dependency). Port 8794, behind the Umbrel login.
 
 Its image is private and is not on any public registry. It comes from a registry on this Umbrel itself, which listens only on `127.0.0.1:5000` (a Portainer stack named `registro`), so this app can only be installed on an Umbrel that has that registry with the image in it. Building and pushing the image are documented in the ClipForge repository, in `umbrel/README.md`.
+
+## juntosVRAM
+
+Joins the Umbrel's GPU with a Windows PC's GPU to run language models that fit in
+neither alone (llama.cpp `rpc-server`). The Umbrel coordinates and serves an
+OpenAI-compatible (`/v1`) and Ollama-compatible (`/api`) API on port 7850; the panel is on
+port 7849 behind the Umbrel login. The PC side is the juntosVRAM Windows app.
+
+The image (`localhost:5000/juntosvram`) comes from the registry on this Umbrel (the
+Portainer stack `registro`), like ClipForge. Source: `E:\Juntos.lol\juntosVRAM`.
