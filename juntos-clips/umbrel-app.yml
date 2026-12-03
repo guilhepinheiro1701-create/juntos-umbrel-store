@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.6.0"
+version: "1.7.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,9 +40,11 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  New in each clip's menu: "Premiere / Resolve package (ZIP)". It holds the
-  timeline (XML), its captions (SRT), only the clip's stretch of the source
-  video and the rendered clip, so it opens on your PC without downloading the
-  whole live. Clips are encoded on the graphics card again.
+  New Aprendizado tab: learning presets you teach with links to shorts or long
+  videos and with text, marked "want" or "avoid". The AI listens to each one,
+  rates it, and the preset's neurons (one weight per score factor, shown as a
+  3D network you can edit) shape the projects that use it. Settings > MCP lets
+  Claude (Pro or Max) import videos, read transcripts, pick and render its own
+  clips and teach the presets.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store

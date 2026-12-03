@@ -7,11 +7,14 @@ services:
     environment:
       APP_HOST: juntos-clips_web_1
       APP_PORT: 3000
+      # MCP clients (Claude) cannot sign in to Umbrel: /api/mcp skips its
+      # login and is guarded by ClipForge's own token (Settings > MCP).
+      PROXY_AUTH_WHITELIST: "/api/mcp"
 
   web:
     # From the registry on this Umbrel (the Portainer stack "registro", only on
     # 127.0.0.1). It has to be running when the app is installed or updated.
-    image: localhost:5000/clipforge:1.6.0@sha256:db98a241376754c10009f30ec76ae376aeb8d2b7ebe4308ee537b98398919ce7
+    image: localhost:5000/clipforge:1.7.0@sha256:ff98b3ed93406a273ce58e0cb825de940cdc5d9715490103beb0e276906dfa42
     user: "1000:1000"
     init: true
     restart: on-failure
@@ -91,7 +94,7 @@ services:
   # (10.21.0.1, umbrelOS's app network), answers only that network, and
   # tunnels only HTTPS to YouTube's domains (scripts/youtube-ipv6-proxy.mjs).
   youtube-ipv6:
-    image: localhost:5000/clipforge:1.6.0@sha256:db98a241376754c10009f30ec76ae376aeb8d2b7ebe4308ee537b98398919ce7
+    image: localhost:5000/clipforge:1.7.0@sha256:ff98b3ed93406a273ce58e0cb825de940cdc5d9715490103beb0e276906dfa42
     network_mode: host
     user: "1000:1000"
     init: true
