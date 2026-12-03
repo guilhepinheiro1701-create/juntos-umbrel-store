@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.5.0"
+version: "1.5.1"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,9 +40,9 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Videos in Portuguese (or any language other than English) were transcribed
-  as English when the language was left on "auto": whisper.cpp assumes English
-  unless asked to detect. It now detects the language. YouTube links go out
-  over the Umbrel's IPv6, which YouTube does not block.
+  Clips are encoded on the graphics card (NVENC) again: the AI model is let
+  go before a render so the card has room, and a card that was busy once is
+  tried again ten minutes later instead of never. Also detects the video's
+  language instead of assuming English.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
