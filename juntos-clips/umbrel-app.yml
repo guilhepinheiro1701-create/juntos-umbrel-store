@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.5.1"
+version: "1.6.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,9 +40,9 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Clips are encoded on the graphics card (NVENC) again: the AI model is let
-  go before a render so the card has room, and a card that was busy once is
-  tried again ten minutes later instead of never. Also detects the video's
-  language instead of assuming English.
+  New in each clip's menu: "Premiere / Resolve package (ZIP)". It holds the
+  timeline (XML), its captions (SRT), only the clip's stretch of the source
+  video and the rendered clip, so it opens on your PC without downloading the
+  whole live. Clips are encoded on the graphics card again.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
