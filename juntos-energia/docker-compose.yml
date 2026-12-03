@@ -433,17 +433,56 @@ configs:
 
       # --- sleeping ---------------------------------------------------------------
 
+      RTC_ALARM = "/sys/class/rtc/rtc0/wakealarm"
+      POWER_STATE = "/sys/power/state"
+      # The NVIDIA driver's own suspend switch (what nvidia-sleep.sh writes from
+      # nvidia-suspend.service and nvidia-resume.service). Those services never run
+      # here: suspending through rtcwake or /sys/power/state goes around systemd.
+      NVIDIA_SUSPEND = "/proc/driver/nvidia/suspend"
+
+
       def sysfs_rtcwake(seconds):
           """What rtcwake -m mem -s N does, for images without util-linux's rtcwake:
           arm the RTC alarm, then suspend to RAM. The write to /sys/power/state
           returns after resume."""
-          alarm = "/sys/class/rtc/rtc0/wakealarm"
-          with open(alarm, "w") as f:
+          with open(RTC_ALARM, "w") as f:
               f.write("0")
-          with open(alarm, "w") as f:
+          with open(RTC_ALARM, "w") as f:
               f.write(f"+{int(seconds)}")
-          with open("/sys/power/state", "w") as f:
+          with open(POWER_STATE, "w") as f:
               f.write("mem")
+
+
+      def nvidia_power(action):
+          """Tells the NVIDIA driver about a suspend ("suspend") or a resume
+          ("resume"). Without it, CUDA stops working after the computer sleeps
+          until nvidia_uvm is reloaded, and with PreserveVideoMemoryAllocations=1
+          the suspend itself can fail. "suspend" blocks while video memory is saved.
+          None: no NVIDIA driver here. False: the driver refused."""
+          if not os.path.exists(NVIDIA_SUSPEND):
+              return None
+          try:
+              with open(NVIDIA_SUSPEND, "w") as f:
+                  f.write(action)
+              return True
+          except OSError as e:
+              log(f"placa NVIDIA recusou {action!r}: {e}")
+              return False
+
+
+      def suspend(seconds):
+          """Suspends to RAM until the RTC alarm; returns after resume. Raises
+          RuntimeError when the computer did not sleep."""
+          if shutil.which("rtcwake"):
+              r = subprocess.run(
+                  ["rtcwake", "-m", "mem", "-s", str(seconds)],
+                  capture_output=True, text=True, timeout=seconds + 3600,
+              )
+              if r.returncode != 0:
+                  out = (r.stdout + r.stderr).strip().replace("\n", " | ")
+                  raise RuntimeError(f"rtcwake falhou ({r.returncode}): {out}")
+          else:
+              sysfs_rtcwake(seconds)
 
 
       def do_sleep(seconds, why):
@@ -459,21 +498,22 @@ configs:
               state["wake_ts"] = int(wake_at.timestamp() * 1000)
               log(f"dormindo ({why}); acorda {wake_at.strftime('%d/%m %H:%M')}")
               started = time.time()
+              # The video memory is saved first; a driver that cannot do it would
+              # not come back in one piece, so the Umbrel stays awake.
+              nvidia = nvidia_power("suspend")
               try:
-                  if shutil.which("rtcwake"):
-                      r = subprocess.run(
-                          ["rtcwake", "-m", "mem", "-s", str(seconds)],
-                          capture_output=True, text=True, timeout=seconds + 3600,
-                      )
-                      out = (r.stdout + r.stderr).strip().replace("\n", " | ")
-                      if r.returncode != 0:
-                          log(f"rtcwake falhou ({r.returncode}): {out}")
-                          return False
-                  else:
-                      sysfs_rtcwake(seconds)
+                  if nvidia is False:
+                      log("não dormiu: a placa NVIDIA não se preparou")
+                      return False
+                  suspend(seconds)
               except Exception as e:  # noqa: BLE001
-                  log(f"rtcwake falhou: {e}")
+                  log(str(e) if isinstance(e, RuntimeError) else f"rtcwake falhou: {e}")
                   return False
+              finally:
+                  # Always, even after a failed suspend: the driver may already be
+                  # half way, and CUDA (Ollama) stays broken until it hears this.
+                  if nvidia is not None and nvidia_power("resume") is False:
+                      log("a placa NVIDIA não voltou; o Ollama pode ficar sem a GPU")
               slept = time.time() - started
               log(f"acordou ({slept / 60:.0f} min dormindo)")
               try:

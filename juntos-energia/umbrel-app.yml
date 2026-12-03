@@ -4,7 +4,7 @@ name: juntos Energia
 tagline: Puts the Umbrel to sleep on a schedule and wakes it on its own
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-energia/icon.svg
 category: automation
-version: "1.0.2"
+version: "1.0.3"
 port: 8098
 description: >-
   Weekly sleep schedule for this Umbrel, in Brasília time. The machine is
@@ -29,9 +29,9 @@ support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
 gallery:
   - https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-energia/1.jpg
 releaseNotes: >-
-  Nothing is built on the Umbrel anymore, so starting the app should not need
-  the internet once its image has been downloaded. Your schedule and settings
-  are kept.
+  The NVIDIA card is now told before the Umbrel sleeps and after it wakes, as
+  NVIDIA's own sleep script does, so the GPU (Ollama) keeps working after a
+  scheduled night. If the card cannot get ready, the Umbrel stays awake.
 
 
   Since 1.0.1, it also waits while umbrelOS is installing, updating or building
