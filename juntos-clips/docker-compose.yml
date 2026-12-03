@@ -11,7 +11,7 @@ services:
   web:
     # From the registry on this Umbrel (the Portainer stack "registro", only on
     # 127.0.0.1). It has to be running when the app is installed or updated.
-    image: localhost:5000/clipforge:1.3.0@sha256:a67bfe1d0c607dbc14b0251ab42fea6a9abfb17cd1f83011a4cf46c67708c925
+    image: localhost:5000/clipforge:1.4.0@sha256:729a7302a6b00fc8d987a132f982769ce57146dbd99c26cc32a39f86b4cf506f
     user: "1000:1000"
     init: true
     restart: on-failure
@@ -48,6 +48,9 @@ services:
       # The cookies.txt added in Settings, for when YouTube asks this home
       # connection to prove it is not a bot. Only the app can read it.
       YTDLP_COOKIES_FILE: /appdata/youtube-cookies.txt
+      # YouTube refuses this home's IPv4 ("not a bot") and app containers have
+      # no IPv6, so YouTube links go through youtube-ipv6 below.
+      YTDLP_YOUTUBE_PROXY: http://10.21.0.1:8796
 
       # Local only. The image already sets these; they are here to be visible.
       AI_PROVIDER: ollama
@@ -82,6 +85,25 @@ services:
     # data/storage is rewritten by umbrelOS to a root-owned home/ folder.
     volumes:
       - ${APP_DATA_DIR}/data:/appdata
+
+  # A CONNECT-only proxy on the host's network, so yt-dlp reaches YouTube
+  # over the Umbrel's IPv6. It listens only on the apps' internal bridge
+  # (10.21.0.1, umbrelOS's app network), answers only that network, and
+  # tunnels only HTTPS to YouTube's domains (scripts/youtube-ipv6-proxy.mjs).
+  youtube-ipv6:
+    image: localhost:5000/clipforge:1.4.0@sha256:729a7302a6b00fc8d987a132f982769ce57146dbd99c26cc32a39f86b4cf506f
+    network_mode: host
+    user: "1000:1000"
+    init: true
+    restart: on-failure
+    cpus: 1
+    mem_limit: 128m
+    entrypoint: ["node", "/app/scripts/youtube-ipv6-proxy.mjs"]
+    command: []
+    environment:
+      PROXY_BIND: 10.21.0.1
+      PROXY_PORT: "8796"
+      PROXY_CLIENTS: 10.21.0.0/16
 
   postgres:
     image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d

@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.3.0"
+version: "1.4.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,10 +40,9 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  YouTube links that failed as "private" were YouTube asking this server to
-  prove it is not a bot. The error now says so, and Settings > YouTube cookies
-  takes a cookies.txt from a signed-in browser to get past it. Also: a choice
-  of AI server (Umbrel's Ollama or juntosVRAM), and transcription continues on
-  the CPU when another app fills the graphics card.
+  YouTube links work again: YouTube refuses this home's IPv4 address ("confirm
+  you're not a bot") but not its IPv6, so YouTube downloads now go out over
+  the Umbrel's IPv6 through a small proxy that serves only this app's network.
+  If YouTube still refuses, Settings > YouTube cookies takes a cookies.txt.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
