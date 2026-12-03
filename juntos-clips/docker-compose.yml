@@ -11,7 +11,7 @@ services:
   web:
     # From the registry on this Umbrel (the Portainer stack "registro", only on
     # 127.0.0.1). It has to be running when the app is installed or updated.
-    image: localhost:5000/clipforge:1.2.0@sha256:540d57834b5b938df4e49441cdab7db1a636c68c19188a327d0d737bfe71e001
+    image: localhost:5000/clipforge:1.3.0@sha256:a67bfe1d0c607dbc14b0251ab42fea6a9abfb17cd1f83011a4cf46c67708c925
     user: "1000:1000"
     init: true
     restart: on-failure
@@ -45,6 +45,9 @@ services:
       WORKER_EXCLUSIVE: "true"
       RENDER_ENCODER: auto
       LOCAL_WHISPER_THREADS: "6"
+      # The cookies.txt added in Settings, for when YouTube asks this home
+      # connection to prove it is not a bot. Only the app can read it.
+      YTDLP_COOKIES_FILE: /appdata/youtube-cookies.txt
 
       # Local only. The image already sets these; they are here to be visible.
       AI_PROVIDER: ollama

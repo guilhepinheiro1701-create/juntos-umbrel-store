@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.2.0"
+version: "1.3.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,9 +40,10 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Settings has a new "AI server" choice: Umbrel's Ollama (small and fast) or
-  juntosVRAM, a bigger model on this Umbrel and your PC together. When another
-  app fills the graphics card, transcription now continues on the CPU instead
-  of failing, and Ollama keeps what fits on the card.
+  YouTube links that failed as "private" were YouTube asking this server to
+  prove it is not a bot. The error now says so, and Settings > YouTube cookies
+  takes a cookies.txt from a signed-in browser to get past it. Also: a choice
+  of AI server (Umbrel's Ollama or juntosVRAM), and transcription continues on
+  the CPU when another app fills the graphics card.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
