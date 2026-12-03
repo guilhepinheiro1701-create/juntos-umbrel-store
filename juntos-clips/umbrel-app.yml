@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.7.0"
+version: "1.8.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,11 +40,8 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  New Aprendizado tab: learning presets you teach with links to shorts or long
-  videos and with text, marked "want" or "avoid". The AI listens to each one,
-  rates it, and the preset's neurons (one weight per score factor, shown as a
-  3D network you can edit) shape the projects that use it. Settings > MCP lets
-  Claude (Pro or Max) import videos, read transcripts, pick and render its own
-  clips and teach the presets.
+  Settings > AI server now picks the Ollama model from the ones installed, so
+  a bigger model (like qwen3.5:35b-a3b or gpt-oss:20b) can judge the clips.
+  Also in 1.7.0: the Aprendizado tab and MCP for Claude.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
