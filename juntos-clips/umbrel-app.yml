@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.8.0"
+version: "1.9.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,8 +40,9 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Settings > AI server now picks the Ollama model from the ones installed, so
-  a bigger model (like qwen3.5:35b-a3b or gpt-oss:20b) can judge the clips.
-  Also in 1.7.0: the Aprendizado tab and MCP for Claude.
+  Settings > AI server can now use Claude or ChatGPT with an API key (stored
+  encrypted, never shown again) instead of Ollama. Aprendizado takes video
+  files as examples, not only links and text, and waits for a running video
+  to finish before it listens to an example.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
