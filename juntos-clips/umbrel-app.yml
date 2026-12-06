@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.10.0"
+version: "1.11.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,12 +40,12 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Favourites page for the clips you star. Premiere/Resolve package in layers:
-  source, framed video with the zoom as keyframes, captions on a transparent
-  layer, and the SRT. Framing holds one person at a wide table and cuts with
-  the scene instead of drifting. Auto-zoom only on sustained speech, aimed at
-  the face, and a switch in Settings turns it off everywhere. Faster
-  processing: YouTube videos need no preview encode, lighter scene detection,
-  GPU decoding, and a stuck encoder is stopped and retried.
+  Edit in Premiere Pro from every clip, and bring the edit back: export the
+  sequence as Final Cut Pro XML and import it, and the clip takes your cuts,
+  edges and zoom, which the AI learns from. Learning presets get generation
+  settings (clip length and count, minimum score, zoom strength, captions,
+  long-video rules) and more neurons. Long videos from lives: the stream is
+  mapped into opening, react, each game, breaks and closing, and each
+  long video stays inside one of them.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
