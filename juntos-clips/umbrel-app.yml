@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.9.1"
+version: "1.10.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,10 +40,12 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  When the graphics card is full (another app holding it), transcription now
-  really moves to the CPU instead of failing: whisper's own "no GPU" switch
-  still put its cache on the card. A learning example is no longer lost when
-  the AI is unavailable: its transcript is kept and "try again" only asks the
-  AI to rate it.
+  Favourites page for the clips you star. Premiere/Resolve package in layers:
+  source, framed video with the zoom as keyframes, captions on a transparent
+  layer, and the SRT. Framing holds one person at a wide table and cuts with
+  the scene instead of drifting. Auto-zoom only on sustained speech, aimed at
+  the face, and a switch in Settings turns it off everywhere. Faster
+  processing: YouTube videos need no preview encode, lighter scene detection,
+  GPU decoding, and a stuck encoder is stopped and retried.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
