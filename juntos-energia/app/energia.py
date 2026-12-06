@@ -434,6 +434,70 @@ def nvidia_power(action):
         return False
 
 
+# Ollama on this Umbrel (host network). Its models are let go before a sleep
+# so nothing holds the card's nvidia_uvm, which is reloaded on waking.
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
+UVM_REFCNT = "/sys/module/nvidia_uvm/refcnt"
+
+
+def ollama_release():
+    """Unloads every model Ollama has loaded (keep_alive 0). Best-effort: an
+    app that is off or answers slowly does not stop the sleep."""
+    try:
+        with urllib.request.urlopen(f"{OLLAMA_URL}/api/ps", timeout=5) as r:
+            models = [m.get("name") for m in json.load(r).get("models", []) if m.get("name")]
+    except Exception:  # noqa: BLE001
+        return
+    for name in models:
+        try:
+            req = urllib.request.Request(
+                f"{OLLAMA_URL}/api/generate",
+                data=json.dumps({"model": name, "keep_alive": 0}).encode(),
+                headers={"content-type": "application/json"},
+            )
+            urllib.request.urlopen(req, timeout=30).read()
+            log(f"Ollama soltou {name} antes de dormir")
+        except Exception as e:  # noqa: BLE001
+            log(f"Ollama não soltou {name}: {e}")
+
+
+def _host_mounts():
+    """In the child, before exec: join the host's mount namespace (PID 1), so
+    sh, rmmod and modprobe are the host's own and act on its kernel modules.
+    setns works here because the forked child has a single thread."""
+    fd = os.open("/proc/1/ns/mnt", os.O_RDONLY)
+    try:
+        os.setns(fd, os.CLONE_NEWNS)
+    finally:
+        os.close(fd)
+
+
+def heal_gpu(why, tries=20, wait=15):
+    """After a sleep, CUDA on this card stays broken (Ollama on the CPU only,
+    whisper failing) until nvidia_uvm is reloaded. umbrelOS resets /etc on
+    every boot, so a driver option cannot be kept; this does the reload
+    instead, when nothing has the module open. It waits a few minutes for a
+    user to let go, and never forces it."""
+    if not os.path.exists(UVM_REFCNT):
+        return
+    for _ in range(tries):
+        try:
+            with open(UVM_REFCNT) as f:
+                users = int(f.read().strip())
+        except (OSError, ValueError):
+            return
+        if users == 0:
+            r = subprocess.run(
+                ["/bin/sh", "-c", "rmmod nvidia_uvm && modprobe nvidia_uvm"],
+                preexec_fn=_host_mounts, capture_output=True, text=True, timeout=120,
+            )
+            out = (r.stdout + r.stderr).strip().replace("\n", " | ")
+            log(f"GPU recarregada ({why})" if r.returncode == 0 else f"GPU não recarregou ({why}): {out}")
+            return
+        time.sleep(wait)
+    log(f"GPU não recarregada ({why}): a placa continuou em uso")
+
+
 def suspend(seconds):
     """Suspends to RAM until the RTC alarm; returns after resume. Raises
     RuntimeError when the computer did not sleep."""
@@ -462,6 +526,7 @@ def do_sleep(seconds, why):
         state["wake_ts"] = int(wake_at.timestamp() * 1000)
         log(f"dormindo ({why}); acorda {wake_at.strftime('%d/%m %H:%M')}")
         started = time.time()
+        ollama_release()
         # The video memory is saved first; a driver that cannot do it would
         # not come back in one piece, so the Umbrel stays awake.
         nvidia = nvidia_power("suspend")
@@ -480,6 +545,7 @@ def do_sleep(seconds, why):
                 log("a placa NVIDIA não voltou; o Ollama pode ficar sem a GPU")
         slept = time.time() - started
         log(f"acordou ({slept / 60:.0f} min dormindo)")
+        threading.Thread(target=heal_gpu, args=("acordou",), daemon=True).start()
         try:
             add_to_ledger(slept, load_config()["watts_dormindo"], asleep=True)
         except OSError:
@@ -686,6 +752,9 @@ def main():
     threading.Thread(target=sampler, daemon=True).start()
     threading.Thread(target=scheduler, daemon=True).start()
     threading.Thread(target=meter, daemon=True).start()
+    # The Umbrel may have slept before this process existed (an update, a
+    # crash): reload once now too. Harmless when CUDA was fine.
+    threading.Thread(target=heal_gpu, args=("início",), daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 
 
