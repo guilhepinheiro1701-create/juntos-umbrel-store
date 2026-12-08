@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.11.5"
+version: "1.11.6"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,7 +40,10 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Re-framing follows the camera: a cut or a quick zoom onto one person now
-  starts a new shot, so the crop no longer lingers on an empty wall.
+  New Review tab: watch an edited clip, edit its title, description and
+  hashtags per platform, mark problems at a moment of the video and ask for a
+  fix, then post to one platform or all of them. Connect YouTube, TikTok and
+  Instagram in Settings. Framing also stops lingering on an empty wall when
+  no face can be found for a few seconds.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
