@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.11.3"
+version: "1.11.4"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,9 +40,8 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Better framing: the face of whoever is talking stays centred and the
-  crop cuts to a new speaker. New Gameplay layout: mark the webcam once and
-  it sits on top while the game below follows the action. Captions can now
-  light up the word being said, the new default for the Viral style.
+  Re-framing a clip from the editor now follows the camera cuts of an
+  edited video, so the crop no longer lingers on an empty wall after the
+  shot changes.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
