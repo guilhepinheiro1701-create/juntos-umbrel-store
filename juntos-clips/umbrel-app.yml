@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.11.1"
+version: "1.11.2"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,8 +40,10 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Fixes: a hand-made zoom with many keyframes no longer fails the render,
-  text with an apostrophe (ETO'O) no longer breaks it, and importing a
-  Premiere XML of the framed clip no longer shifts the clip by minutes.
+  A more polished interface: scores, progress and stats animate as they
+  change, a finished job or render pops up wherever you are in the app,
+  the command palette (Ctrl+K) lists what the current page can do, the
+  Learning screen is clearer, and missing thumbnails show a placeholder
+  instead of a broken image.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
