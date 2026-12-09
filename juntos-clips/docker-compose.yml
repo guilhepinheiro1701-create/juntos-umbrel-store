@@ -14,7 +14,7 @@ services:
   web:
     # From the registry on this Umbrel (the Portainer stack "registro", only on
     # 127.0.0.1). It has to be running when the app is installed or updated.
-    image: localhost:5000/clipforge:1.11.7@sha256:3aa8c1b05fe53691310b50a2058da0e2668291e14ef1c4d1ee9ff15679f13148
+    image: localhost:5000/clipforge:1.11.8@sha256:dabb30f1d29725023b4fb4dd5ce9aa7469c7a5386b29ce7826eb2442733a8657
     user: "1000:1000"
     init: true
     restart: on-failure
@@ -94,7 +94,7 @@ services:
   # (10.21.0.1, umbrelOS's app network), answers only that network, and
   # tunnels only HTTPS to YouTube's domains (scripts/youtube-ipv6-proxy.mjs).
   youtube-ipv6:
-    image: localhost:5000/clipforge:1.11.7@sha256:3aa8c1b05fe53691310b50a2058da0e2668291e14ef1c4d1ee9ff15679f13148
+    image: localhost:5000/clipforge:1.11.8@sha256:dabb30f1d29725023b4fb4dd5ce9aa7469c7a5386b29ce7826eb2442733a8657
     network_mode: host
     user: "1000:1000"
     init: true
