@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.11.10"
+version: "1.11.11"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,6 +40,6 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  @ and # suggestions now work on TikTok and Instagram too: tags and creators you use on other networks, plus a live check of the @ on Instagram and TikTok (searching the name on YouTube first). Reframing can now open a wide shot of the whole frame, or switch to a full-screen camera, for chosen stretches of a clip.
+  Posting fixes: an Instagram upload that fails now retries by itself (up to 3 times), and failed posts show the real reason Instagram or TikTok gave instead of a bare HTTP error.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
