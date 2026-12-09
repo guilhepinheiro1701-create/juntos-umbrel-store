@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.11.11"
+version: "1.11.12"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,6 +40,6 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Posting fixes: an Instagram upload that fails now retries by itself (up to 3 times), and failed posts show the real reason Instagram or TikTok gave instead of a bare HTTP error.
+  TikTok: until TikTok approves the app, videos go to your TikTok inbox as drafts, so you can publish them publicly from the app. Reconnect your TikTok account once to grant the upload permission.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
