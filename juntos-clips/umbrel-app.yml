@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.11.8"
+version: "1.11.9"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,6 +40,6 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Revisão: new "Só aprovar" button approves a clip and its text without posting; Claude then picks the time and schedules it.
+  Revisão writes posts like the apps: typing # or @ suggests hashtags and channels per network (live YouTube channel search, Instagram lookup), a directory keeps each channel's @ on every network, and texts get limits, a preview and "copy to the other networks".
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
