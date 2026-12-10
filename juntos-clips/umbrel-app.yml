@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.11.13"
+version: "1.11.14"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,6 +40,6 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  New Plano page with the championship schedule, view goals and campaign leaders. Redesigned Revisão panel. Clip scoring v4 favours 20-40 s clips, penalises dead air at the start and clips that run into the next topic.
+  Plano page: platform names read TT, YT and IG, and the leaders table no longer overflows on phones.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
