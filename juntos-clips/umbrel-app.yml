@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.11.16"
+version: "1.11.17"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,6 +40,6 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Simpler Revisão with a sticky action bar, shortcuts and quick-text chips; redesigned Plano with goal chart, calendar and today panel; bigger yellow title bar on new clips.
+  Phone notifications through ntfy (Settings > Phone notifications): posted and failed posts, goals reached (views, posts, days in a row) and a daily summary at 21:30. YouTube view counts are now tracked for published Shorts.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
