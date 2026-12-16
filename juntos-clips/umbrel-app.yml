@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.11.17"
+version: "1.11.18"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,6 +40,6 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Phone notifications through ntfy (Settings > Phone notifications): posted and failed posts, goals reached (views, posts, days in a row) and a daily summary at 21:30. YouTube view counts are now tracked for published Shorts.
+  iPhone videos (.MOV with extra audio and data tracks, or recorded upright) now import, reframe and render correctly.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
