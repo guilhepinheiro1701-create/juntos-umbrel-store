@@ -22,6 +22,7 @@ import json
 import os
 import re
 import secrets
+import socket
 import sqlite3
 import threading
 import time
@@ -33,7 +34,7 @@ DATA = os.environ.get("CONTAS_DATA", "/data")
 TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
 TS_PORT = int(os.environ.get("TS_PORT", "8090"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.0.0"
+VERSION = "1.0.2"
 
 PAIR_SECONDS = 600
 WATCHED_RATIO = 0.92
@@ -59,6 +60,8 @@ db.executescript(
     CREATE TABLE IF NOT EXISTS profiles (
         id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL, name TEXT NOT NULL,
         avatar TEXT NOT NULL, kids INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS photos (
+        profile_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data BLOB NOT NULL, updated INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS progress (
         profile_id INTEGER NOT NULL, key TEXT NOT NULL, meta_id TEXT NOT NULL,
         type TEXT NOT NULL, season INTEGER, episode INTEGER,
@@ -134,7 +137,15 @@ def account_json(acc):
 
 
 def profile_json(p):
-    return {"id": p["id"], "name": p["name"], "avatar": p["avatar"], "kids": bool(p["kids"])}
+    out = {"id": p["id"], "name": p["name"], "avatar": p["avatar"], "kids": bool(p["kids"])}
+    # The photo's version: it changes with every new photo, so devices refetch
+    # it only then. 0 means no photo (the coloured initial is shown).
+    ph = q("SELECT updated FROM photos WHERE profile_id=?", (p["id"],), one=True)
+    out["photo"] = ph["updated"] if ph else 0
+    return out
+
+
+MAX_PHOTO = 256 * 1024
 
 
 def progress_json(r):
@@ -329,6 +340,9 @@ class Handler(BaseHTTPRequestHandler):
             ("POST", "profiles"): self.create_profile,
             ("PATCH", "profiles/#"): self.edit_profile,
             ("DELETE", "profiles/#"): self.delete_profile,
+            ("GET", "profiles/#/photo"): self.get_photo,
+            ("PUT", "profiles/#/photo"): self.put_photo,
+            ("DELETE", "profiles/#/photo"): self.delete_photo,
             ("GET", "profiles/#/progress"): self.get_progress,
             ("PUT", "profiles/#/progress"): self.put_progress,
             ("DELETE", "profiles/#/progress"): self.delete_progress,
@@ -447,6 +461,40 @@ class Handler(BaseHTTPRequestHandler):
         q("UPDATE profiles SET name=?, avatar=?, kids=? WHERE id=?", (name, avatar, kids, pid))
         self.send_json(200, self.me_payload(acc))
 
+    # ---------- profile photos: one small picture per profile, the same on every device ----------
+    def put_photo(self, pid):
+        acc = self.session()
+        self.profile(acc, pid)
+        mime = (self.headers.get("Content-Type") or "").split(";")[0].strip()
+        if mime not in ("image/jpeg", "image/png", "image/webp"):
+            raise Fail(415, "bad_image")
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > MAX_PHOTO:
+            raise Fail(413, "too_large")
+        data = self.rfile.read(length)
+        q("INSERT OR REPLACE INTO photos(profile_id,mime,data,updated) VALUES(?,?,?,?)", (pid, mime, data, now_ms()))
+        self.send_json(200, self.me_payload(acc))
+
+    def get_photo(self, pid):
+        acc = self.session()
+        self.profile(acc, pid)
+        ph = q("SELECT mime, data FROM photos WHERE profile_id=?", (pid,), one=True)
+        if ph is None:
+            raise Fail(404, "no_photo")
+        self.send_response(200)
+        self.send_header("Content-Type", ph["mime"])
+        self.send_header("Content-Length", str(len(ph["data"])))
+        self.send_header("Cache-Control", "private, max-age=31536000")
+        self.cors()
+        self.end_headers()
+        self.wfile.write(ph["data"])
+
+    def delete_photo(self, pid):
+        acc = self.session()
+        self.profile(acc, pid)
+        q("DELETE FROM photos WHERE profile_id=?", (pid,))
+        self.send_json(200, self.me_payload(acc))
+
     def delete_profile(self, pid):
         acc = self.session()
         self.profile(acc, pid)
@@ -455,6 +503,7 @@ class Handler(BaseHTTPRequestHandler):
         q("DELETE FROM profiles WHERE id=?", (pid,))
         q("DELETE FROM progress WHERE profile_id=?", (pid,))
         q("DELETE FROM mylist WHERE profile_id=?", (pid,))
+        q("DELETE FROM photos WHERE profile_id=?", (pid,))
         self.send_json(200, self.me_payload(acc))
 
     def since(self):
@@ -624,9 +673,17 @@ class Handler(BaseHTTPRequestHandler):
         if method == "HEAD":
             conn.close()
             return
+        # No Nagle: the first bytes of a seek go out at once.
+        try:
+            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
         try:
             while True:
-                chunk = resp.read(256 * 1024)
+                # read1, not read: read(n) waits until n bytes arrived, which on a
+                # slow swarm held the first frame back for seconds. read1 forwards
+                # whatever TorrServer has, as soon as it has it.
+                chunk = resp.read1(256 * 1024)
                 if not chunk:
                     break
                 if chunked:
@@ -646,8 +703,46 @@ class Server(ThreadingHTTPServer):
     request_queue_size = 64
 
 
+# TorrServer ships tuned for a tiny box (64 MB cache, 25 peers). The Umbrel
+# has room: a bigger read-ahead cache, more peers and the responsive reader
+# (bytes go out before a whole piece is verified) are what stop the stalls.
+TS_TUNING = {
+    "CacheSize": (64 << 20, 256 << 20),
+    "ReaderReadAHead": (95, 95),
+    "PreloadCache": (50, 40),
+    "ConnectionsLimit": (25, 100),
+    "ResponsiveMode": (False, True),
+    "TorrentDisconnectTimeout": (30, 90),
+}
+
+
+def tune_torrserver():
+    """Raises the settings still at TorrServer's own defaults; a value someone changed by hand stays."""
+    for _ in range(60):
+        try:
+            conn = http.client.HTTPConnection(TS_HOST, TS_PORT, timeout=5)
+            conn.request("POST", "/settings", body=json.dumps({"action": "get"}),
+                         headers={"Content-Type": "application/json"})
+            current = json.loads(conn.getresponse().read() or b"{}")
+            conn.close()
+            changed = {k: new for k, (default, new) in TS_TUNING.items()
+                       if current.get(k, default) == default and current.get(k) != new}
+            if changed:
+                current.update(changed)
+                conn = http.client.HTTPConnection(TS_HOST, TS_PORT, timeout=5)
+                conn.request("POST", "/settings", body=json.dumps({"action": "set", "sets": current}),
+                             headers={"Content-Type": "application/json"})
+                conn.getresponse().read()
+                conn.close()
+                log("TorrServer ajustado: " + ", ".join(f"{k}={v}" for k, v in changed.items()))
+            return
+        except (OSError, ValueError):
+            time.sleep(5)
+
+
 def main():
     invite_code()
+    threading.Thread(target=tune_torrserver, daemon=True).start()
     log(f"juntos Contas {VERSION} na porta {PORT}, TorrServer em {TS_HOST}:{TS_PORT}")
     Server(("0.0.0.0", PORT), Handler).serve_forever()
 

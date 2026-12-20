@@ -93,5 +93,39 @@
 
   function signOut() { call('POST', '/auth/logout').catch(() => {}); state = {}; save(state) }
 
-  window.JuntosContas = { signIn, signOut, useProfile, report, progress, resumeAt, track, get state() { return state } }
+  /** The profiles with their names and photos as the phone last set them. */
+  async function profiles() {
+    const me = await call('GET', '/me')
+    state.profiles = me.profiles; save(state)
+    return me.profiles
+  }
+
+  /** A profile's photo for an <img>, or null when it has none (show the coloured initial). */
+  function photoUrl(profile) {
+    if (!profile || !profile.photo || !state.token) return null
+    return `${BASE}/api/profiles/${profile.id}/photo?t=${encodeURIComponent(state.token)}&v=${profile.photo}`
+  }
+
+  /** Renames a profile or changes its colour; every device sees it on its next sync. */
+  async function editProfile(id, changes) {
+    const me = await call('PATCH', `/profiles/${id}`, changes)
+    state.profiles = me.profiles; save(state)
+    return me.profiles
+  }
+
+  /** Sets a profile's photo from a File or Blob (JPEG, PNG or WebP, up to 256 KB). */
+  async function setPhoto(id, blob) {
+    const res = await fetch(`${BASE}/api/profiles/${id}/photo`, {
+      method: 'PUT', headers: { 'Content-Type': blob.type, Authorization: 'Bearer ' + state.token }, body: blob,
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw Object.assign(new Error(data.error || res.status), { status: res.status })
+    state.profiles = data.profiles; save(state)
+    return data.profiles
+  }
+
+  window.JuntosContas = {
+    signIn, signOut, useProfile, report, progress, resumeAt, track, profiles, photoUrl, editProfile, setPhoto,
+    get state() { return state },
+  }
 })()

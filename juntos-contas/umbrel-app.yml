@@ -4,7 +4,7 @@ name: juntos Contas
 tagline: Accounts, profiles and watch sync for juntos on the phone, TV and PC
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-contas/icon.svg
 category: media
-version: "1.0.1"
+version: "1.0.2"
 port: 8097
 description: >-
   The server behind the juntos phone app. One account per person and up to six
@@ -29,7 +29,10 @@ repo: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
 support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
 gallery: []
 releaseNotes: >-
-  New icon: the juntos popcorn bucket.
+  Profile photos: pick a photo for each profile and it shows on the TV, the
+  PC and the phone. Faster playback start: the stream proxy now passes bytes
+  through as they arrive, and TorrServer gets a bigger cache and more
+  connections the first time it runs.
 dependencies: []
 path: ""
 defaultUsername: ""
