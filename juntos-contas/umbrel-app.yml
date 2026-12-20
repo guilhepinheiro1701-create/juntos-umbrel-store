@@ -1,0 +1,36 @@
+manifestVersion: 1
+id: juntos-contas
+name: juntos Contas
+tagline: Accounts, profiles and watch sync for juntos on the phone, TV and PC
+icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-contas/icon.svg
+category: media
+version: "1.0.0"
+port: 8097
+description: >-
+  The server behind the juntos phone app. One account per person and up to six
+  profiles each, like Netflix. Every profile keeps where each film and episode
+  stopped, what was finished and "Minha lista", so something paused on the TV
+  continues on the phone at the same second.
+
+
+  It also streams torrents from this Umbrel with TorrServer: the phone plays
+  while the Umbrel downloads, and can save the file for offline viewing.
+  TorrServer is never exposed; only signed-in devices reach it.
+
+
+  The first account created is the admin and gets an invite code for the
+  others. TVs sign in with a code approved on the phone. The juntos web can
+  report progress with the SDK at /sdk.js.
+developer: juntos
+website: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
+submitter: juntos
+submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
+repo: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
+support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
+gallery: []
+releaseNotes: >-
+  First version.
+dependencies: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""

@@ -24,6 +24,16 @@ umbrelOS updates copy `docker-compose.yml` and `umbrel-app.yml`, but not `app/`.
 
 Umbrel shows the update within about 5 minutes.
 
+## juntos Contas
+
+The server behind the juntos Android app: accounts, up to six profiles per account, watch progress, "Minha lista" and TV/PC sign-in by code, so something paused on one screen continues on another. It also runs TorrServer, reachable only through the signed-in proxy at `/ts/`, so the phone can stream torrents from the Umbrel or save them for offline viewing. Port 8097, with its own login (not the Umbrel's), so phones can reach it.
+
+The first account created is the admin and gets the invite code the other accounts need. The juntos web can report progress with the SDK at `/sdk.js` (`window.JuntosContas`).
+
+The code is in `juntos-contas/app/` (Python standard library and SQLite, on the official Python image) and travels inside `docker-compose.yml`, released like juntos Energia: change `app/`, run `python juntos-contas/gerar-compose.py`, raise `version`.
+
+The Android app's source is in its own repository.
+
 ## ClipForge
 
 Turns long videos into short clips, all on the Umbrel: site, database, files, transcription (whisper.cpp on the CPU) and the language model (the Ollama app, a required dependency). Port 8794, behind the Umbrel login.
