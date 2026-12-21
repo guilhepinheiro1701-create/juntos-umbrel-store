@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.12.0"
+version: "1.12.1"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,6 +40,6 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Viewx: connect your Viewx account (Settings in the phone app's new Ranking tab) and ClipForge syncs your campaigns, leaderboards, earnings and daily views every few hours. The phone app (1.2.0) shows forecasts and a profit estimate for a chosen window, and the MCP server gains viewx_* tools for Claude. The image now comes from GHCR instead of the registry on this Umbrel.
+  Viewx sign-in fixed: Viewx has no passwords, so ClipForge now asks Viewx to e-mail you a sign-in code and you type it in the phone app (1.2.1). Each sync keeps the session alive.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
