@@ -12,9 +12,9 @@ services:
       PROXY_AUTH_WHITELIST: "/api/mcp"
 
   web:
-    # From the registry on this Umbrel (the Portainer stack "registro", only on
-    # 127.0.0.1). It has to be running when the app is installed or updated.
-    image: localhost:5000/clipforge:1.11.18@sha256:7e4462dbe499a40debcbabbb606f248d983e51855a7749a97302404a7e4fbc43
+    # Built by GitHub Actions (.github/workflows/umbrel-image.yml in clips-ai)
+    # and pulled from GHCR, a public package: no login, no PC needed.
+    image: ghcr.io/guilhepinheiro1701-create/clipforge:1.12.0@sha256:c5b03083ef77b5e98c9c97090d52165cb17a8990780b54fc845e2665565c30a5
     user: "1000:1000"
     init: true
     restart: on-failure
@@ -94,7 +94,7 @@ services:
   # (10.21.0.1, umbrelOS's app network), answers only that network, and
   # tunnels only HTTPS to YouTube's domains (scripts/youtube-ipv6-proxy.mjs).
   youtube-ipv6:
-    image: localhost:5000/clipforge:1.11.18@sha256:7e4462dbe499a40debcbabbb606f248d983e51855a7749a97302404a7e4fbc43
+    image: ghcr.io/guilhepinheiro1701-create/clipforge:1.12.0@sha256:c5b03083ef77b5e98c9c97090d52165cb17a8990780b54fc845e2665565c30a5
     network_mode: host
     user: "1000:1000"
     init: true

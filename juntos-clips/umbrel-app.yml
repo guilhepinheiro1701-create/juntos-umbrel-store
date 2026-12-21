@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.11.18"
+version: "1.12.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -16,8 +16,8 @@ description: >-
   transcription (whisper.cpp) and the language model (the Ollama app). With
   an NVIDIA card, transcription and the final encode use it. It uses no cloud
   AI and no API keys. The internet is used only when you import a link
-  (YouTube, Twitch, Kick and others) or extend a clip from one. Uploading a
-  file works offline.
+  (YouTube, Twitch, Kick and others) or extend a clip from one, and to sync
+  your Viewx account if you connect it. Uploading a file works offline.
 
 
   Before your first video, Ollama needs the model qwen3.5:4b-q4_K_M. Without
@@ -40,6 +40,6 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  iPhone videos (.MOV with extra audio and data tracks, or recorded upright) now import, reframe and render correctly.
+  Viewx: connect your Viewx account (Settings in the phone app's new Ranking tab) and ClipForge syncs your campaigns, leaderboards, earnings and daily views every few hours. The phone app (1.2.0) shows forecasts and a profit estimate for a chosen window, and the MCP server gains viewx_* tools for Claude. The image now comes from GHCR instead of the registry on this Umbrel.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
