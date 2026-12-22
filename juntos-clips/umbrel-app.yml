@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.12.3"
+version: "1.12.5"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,6 +40,6 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Clips keep moving: on calm talk, auto-zoom now punches in on a sentence end every few seconds, with a whoosh under each zoom and a soft pop on highlighted words (switch them off per clip in the editor's Frame tab). Numbers are always highlighted in captions. The AI favours clips that open on a surprising fact, a bold claim or the start of a story, and skips ads. For Claude (MCP): an editing guide and emphasis words per clip.
+  The phone app now comes with the server: updating ClipForge here also updates the app on your phone, which installs it on its own (Android asks to allow it once). Viewx gets join / stay / leave advice per campaign, views gained by every clipper over a chosen period, a "what if" simulator and goals with progress, in the app and as Claude tools. Also includes 1.12.4: light review copies so phone review does not stall.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
