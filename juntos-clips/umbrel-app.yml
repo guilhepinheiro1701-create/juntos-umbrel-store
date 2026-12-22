@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.12.7"
+version: "1.12.8"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,6 +40,6 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  O app do celular agora está em português, com textos que não cortam mais em telas estreitas. Nova aba Métricas: views totais por período (7, 30, 90 dias ou tudo), comparação com o período anterior, views por canal (TikTok, Instagram, YouTube, Kwai…) e os vídeos com mais views. Projetos abrem pelo Início. Novas ferramentas MCP: get_metrics, list_top_videos, get_dashboard, list_posts e list_clips.
+  O app do celular agora vem junto com o servidor e se atualiza sozinho: abra o ClipForge no celular e ele instala a versão 1.6.1. Inclui tudo da 1.12.7: app em português, aba Métricas (views por canal e vídeos com mais views) e novas ferramentas MCP.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
