@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.12.5"
+version: "1.12.6"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,6 +40,6 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  The phone app now comes with the server: updating ClipForge here also updates the app on your phone, which installs it on its own (Android asks to allow it once). Viewx gets join / stay / leave advice per campaign, views gained by every clipper over a chosen period, a "what if" simulator and goals with progress, in the app and as Claude tools. Also includes 1.12.4: light review copies so phone review does not stall.
+  Faster: the phone app is now an optimised build (about 7x smaller, much smoother), opens on the last data it saw while it refreshes, and the Viewx report is kept on the server until a new reading arrives. Viewx shows each campaign's picture and every clipper's profile picture on the leaderboards, and the overview is reordered: money, what to do next, goals, your campaigns, then the charts.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
