@@ -9,12 +9,12 @@ services:
       APP_PORT: 3000
       # MCP clients (Claude) cannot sign in to Umbrel: /api/mcp skips its
       # login and is guarded by ClipForge's own token (Settings > MCP).
-      PROXY_AUTH_WHITELIST: "/api/mcp"
+      PROXY_AUTH_WHITELIST: "/api/mcp,/api/mcp/*"
 
   web:
     # Built by GitHub Actions (.github/workflows/umbrel-image.yml in clips-ai)
     # and pulled from GHCR, a public package: no login, no PC needed.
-    image: ghcr.io/guilhepinheiro1701-create/clipforge:1.13.1@sha256:7a2b64c482c3775a8f449bfc22a2821a1eadaf668a1dd7ba516ca5fb65614ed1
+    image: ghcr.io/guilhepinheiro1701-create/clipforge:1.14.0@sha256:68e5d7be0a0270cd5317f654b5139ef380d0b5de059eecbd2aba31a66d05ce4e
     user: "1000:1000"
     init: true
     restart: on-failure
@@ -94,7 +94,7 @@ services:
   # (10.21.0.1, umbrelOS's app network), answers only that network, and
   # tunnels only HTTPS to YouTube's domains (scripts/youtube-ipv6-proxy.mjs).
   youtube-ipv6:
-    image: ghcr.io/guilhepinheiro1701-create/clipforge:1.13.1@sha256:7a2b64c482c3775a8f449bfc22a2821a1eadaf668a1dd7ba516ca5fb65614ed1
+    image: ghcr.io/guilhepinheiro1701-create/clipforge:1.14.0@sha256:68e5d7be0a0270cd5317f654b5139ef380d0b5de059eecbd2aba31a66d05ce4e
     network_mode: host
     user: "1000:1000"
     init: true

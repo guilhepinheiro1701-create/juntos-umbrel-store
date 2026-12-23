@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.13.1"
+version: "1.14.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,6 +40,6 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Facebook nos vídeos já agendados: o Claude pode copiar os posts agendados do Instagram para o Facebook, com a mesma legenda e o mesmo horário (ferramenta MCP copy_scheduled_posts). Clipes revisados antes do Facebook usam o texto do Instagram ao postar no Facebook.
+  Título novo, com nove estilos e palavra em destaque. Layout "Speaker + footage": quem fala em cima e os lances do jogador embaixo. O editor ganhou a aba Layers: textos, fotos, vídeo sobre vídeo, formas, efeitos, sons, cores, velocidade e biblioteca de mídia por link ou arquivo. Pelo MCP, o Claude agora faz todas essas edições sozinho e vê os quadros do vídeo pronto antes de mandar para revisão.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
