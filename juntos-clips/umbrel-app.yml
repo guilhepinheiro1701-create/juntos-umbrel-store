@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.13.0"
+version: "1.13.1"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,6 +40,6 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Postagem no Facebook: Reels (3 a 90 segundos) na sua Página do Facebook, pela revisão, pela agenda, pelo app do celular e pelo Claude. Usa o mesmo app da Meta do Instagram: em Configurações › Postagem social, adicione as permissões de Páginas a esse app e conecte o Facebook. Respostas rápidas: em Ajustes do app do celular, crie balões com as correções que você pede sempre; ao adicionar uma nota na Revisão, um toque no balão manda o clipe de volta ao Claude. O app se atualiza sozinho para a 1.8.0.
+  Facebook nos vídeos já agendados: o Claude pode copiar os posts agendados do Instagram para o Facebook, com a mesma legenda e o mesmo horário (ferramenta MCP copy_scheduled_posts). Clipes revisados antes do Facebook usam o texto do Instagram ao postar no Facebook.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
