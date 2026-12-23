@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.15.0"
+version: "1.15.1"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,6 +40,9 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
+  O Claude agora analisa seus vídeos de todas as redes pelo MCP: views, alcance, curtidas, comentários, envios, salvamentos, tempo assistido, retenção segundo a segundo, origem das views, público, horários e o que se repete nos vídeos que vão bem. O ClipForge guarda o histórico diário de cada vídeo. Para abrir tudo, use "Liberar métricas" em Ajustes, Redes sociais.
+
+
   App do celular 1.9.0, com quase tudo do site. Revisão em cards: arraste para o lado e vá para o próximo. Modo deitado em todas as telas, com uma mesa de revisão que decide e corrige num toque. Notificações do próprio app, com uma só para todas as redes, horário de silêncio e o que avisar. Crie projetos por link ou arquivo, corte, edite, baixe e compartilhe clipes, use a biblioteca e abra o editor completo sem sair do app.
 
 
