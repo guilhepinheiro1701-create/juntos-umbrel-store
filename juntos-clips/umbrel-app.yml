@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.18.0"
+version: "1.19.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,6 +40,15 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
+  Novo na 1.19.0: conversa do Lumi refeita. O texto aparece enquanto ele
+  escreve, os cartões entram com animação e no lugar certo da resposta, e nada
+  mais some e recomeça. Ele escreve tabelas, listas de tarefas, dicas e
+  destaques, e desenha 11 cartões novos: linhas por rede, colunas, funil,
+  medidor, antes e agora, linha do tempo, passos, roteiro, post pronto, opções
+  e prioridades. O status mostra o que ele está fazendo de verdade. O Lumi
+  ganhou uma aba própria no lugar do botão flutuante. App 1.12.0.
+
+
   Novo na 1.18.0: push do Google no app do Android. Os avisos chegam na hora,
   com o app fechado, fora de casa também e sem aviso fixo. Vão criptografados.
   Para ligar, siga os cinco passos em Ajustes > Avisos no celular. App 1.11.0.
