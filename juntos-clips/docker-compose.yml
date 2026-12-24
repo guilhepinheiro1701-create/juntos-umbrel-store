@@ -14,7 +14,7 @@ services:
   web:
     # Built by GitHub Actions (.github/workflows/umbrel-image.yml in clips-ai)
     # and pulled from GHCR, a public package: no login, no PC needed.
-    image: ghcr.io/guilhepinheiro1701-create/clipforge:1.24.0@sha256:338738ce162b2a04a646b3d6b2dd2514a884342438be5603e1a06fbdd18be04a
+    image: ghcr.io/guilhepinheiro1701-create/clipforge:1.25.0@sha256:4f2c2c1b54fa15c190ed25eb0d87db6d67486d23a8df993d4f378a26a7f81b69
     user: "1000:1000"
     init: true
     restart: on-failure
@@ -94,7 +94,7 @@ services:
   # (10.21.0.1, umbrelOS's app network), answers only that network, and
   # tunnels only HTTPS to YouTube's domains (scripts/youtube-ipv6-proxy.mjs).
   youtube-ipv6:
-    image: ghcr.io/guilhepinheiro1701-create/clipforge:1.24.0@sha256:338738ce162b2a04a646b3d6b2dd2514a884342438be5603e1a06fbdd18be04a
+    image: ghcr.io/guilhepinheiro1701-create/clipforge:1.25.0@sha256:4f2c2c1b54fa15c190ed25eb0d87db6d67486d23a8df993d4f378a26a7f81b69
     network_mode: host
     user: "1000:1000"
     init: true

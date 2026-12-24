@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.24.0"
+version: "1.25.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,7 +40,12 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Novo na 1.24.0 (app 1.17.0): painel "Curtidas" em Ajustes, no site e no app.
+  Novo na 1.25.0 (app 1.18.0): tutorial passo a passo de cada rede dentro do
+  painel Curtidas, da permissão até a primeira curtida, com o que fazer se der
+  errado.
+
+
+  Na 1.24.0: painel "Curtidas" em Ajustes, no site e no app.
   Ele mostra, em cada rede, a conta que posta e as suas outras contas que
   curtem, cada uma com a sua chave, a quantidade de curtidas e o botão
   "Testar no último post".
