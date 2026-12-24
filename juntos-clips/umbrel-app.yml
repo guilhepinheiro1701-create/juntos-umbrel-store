@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.22.0"
+version: "1.23.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,25 +40,15 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Novo na 1.22.0 (app 1.15.0): a notificação ao vivo agora leva o sinal que a
-  Samsung pede para mostrar um app na Now Bar, e a tela Ao vivo ensina onde
-  liberar no celular.
+  Novo na 1.23.0 (app 1.16.0): as curtidas automáticas ganharam o botão
+  "Testar no último post", em Configurações, Redes sociais. Ele curte na hora
+  e, se não der, mostra o motivo.
 
 
-  Os widgets em Vidro viraram vidro fosco de verdade: corpo leitoso, luz na
-  diagonal e brilho na borda, com a cor do papel de parede atravessando.
+  No Facebook, a curtida agora vai para a publicação do Reel, como a Meta pede.
 
 
-  O Lumi fala com você: nada mais de "o dono". O que ele já tinha escrito
-  também é corrigido na tela.
-
-
-  A IA que acha e edita clipes aprendeu o que os clipes mais vistos das
-  campanhas da Viewx têm em comum: um momento só, até 45 segundos, e uma
-  manchete na tela do começo ao fim. Projetos novos já começam assim.
-
-
-  Dá para entrar e sair de campanhas da Viewx pelo Lumi, sempre com a sua
-  confirmação.
+  O Lumi e o Claude também sabem ver, ligar e testar as curtidas quando você
+  pedir.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
