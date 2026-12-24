@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.21.0"
+version: "1.22.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,21 +40,25 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Novo na 1.21.0 (app 1.14.0): corrigida a queda do app no celular. Se ele
-  cair de novo, o motivo é guardado e chega ao seu servidor sozinho.
+  Novo na 1.22.0 (app 1.15.0): a notificação ao vivo agora leva o sinal que a
+  Samsung pede para mostrar um app na Now Bar, e a tela Ao vivo ensina onde
+  liberar no celular.
 
 
-  O Lumi saiu da barra de baixo e agora fica no topo de todas as abas. O que
-  ele escreve vira cartão sempre que deve: ganchos, roteiros, planos e passo a
-  passo.
+  Os widgets em Vidro viraram vidro fosco de verdade: corpo leitoso, luz na
+  diagonal e brilho na borda, com a cor do papel de parede atravessando.
 
 
-  No celular: 22 widgets para a tela inicial, notificação ao vivo com Now Bar
-  (desligada até você ligar), modo descanso com o celular deitado e animações
-  novas em todo o app. Tudo em Configurações.
+  O Lumi fala com você: nada mais de "o dono". O que ele já tinha escrito
+  também é corrigido na tela.
 
 
-  Nas redes sociais, outra conta sua pode curtir os vídeos postados, 2 minutos
-  depois de saírem (YouTube, Instagram e Facebook; o TikTok não permite).
+  A IA que acha e edita clipes aprendeu o que os clipes mais vistos das
+  campanhas da Viewx têm em comum: um momento só, até 45 segundos, e uma
+  manchete na tela do começo ao fim. Projetos novos já começam assim.
+
+
+  Dá para entrar e sair de campanhas da Viewx pelo Lumi, sempre com a sua
+  confirmação.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
