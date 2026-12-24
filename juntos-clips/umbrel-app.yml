@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.17.0"
+version: "1.18.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,6 +40,17 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
+  Novo na 1.18.0: push do Google no app do Android. Os avisos chegam na hora,
+  com o app fechado, fora de casa também e sem aviso fixo. Vão criptografados.
+  Para ligar, siga os cinco passos em Ajustes > Avisos no celular. App 1.11.0.
+
+
+  O TikTok aceita 5 vídeos a cada 24 horas por este caminho.
+  Agora o sexto espera a vaga e sai sozinho, em vez de falhar. Em Ajustes >
+  Redes sociais dá para fazer a própria conta curtir cada vídeo novo no
+  YouTube, Instagram e Facebook.
+
+
   Conheça o Lumi, o vaga-lume que mora no ClipForge. Converse com ele no
   site e no app 1.10.0: ele lê suas métricas, posts, clipes e campanhas da
   Viewx, desenha gráficos e planos na conversa e dá dicas de quem estudou
