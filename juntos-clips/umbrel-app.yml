@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.16.1"
+version: "1.17.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,10 +40,25 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  App 1.9.1: o aviso fixo "Notificações na hora ligadas" saiu da barra do
-  celular. As notificações continuam chegando direto do seu servidor: na hora
-  com o app aberto e em até 3 minutos com ele fechado. Para isso, libere o
-  ClipForge em segundo plano em Notificações, dentro do app. Sem a liberação,
-  elas chegam a cada 15 minutos ou mais.
+  Conheça o Lumi, o vaga-lume que mora no ClipForge. Converse com ele no
+  site e no app 1.10.0: ele lê suas métricas, posts, clipes e campanhas da
+  Viewx, desenha gráficos e planos na conversa e dá dicas de quem estudou
+  cortes a fundo. Roda no seu servidor, com o modelo que você já tem no
+  Ollama. Antes de postar, apagar ou editar, ele mostra um cartão e espera o
+  seu toque. Ele também manda pedidos para o Claude: em Ajustes > Claude dá
+  para ligar uma rotina que começa o trabalho na hora.
+
+
+  Corrija o Lumi e ele aprende: a lição vale nas próximas conversas e dá para
+  apagar quando quiser.
+
+
+  Modos de postagem: Manual, Regrado (só o que você aprovou ganha horário) e
+  Sem leis (todo clipe pronto vai para a fila). Começa no Manual.
+
+
+  Viewx com sete partes: ranking de todas as campanhas somadas, comparação com
+  outros clipadores, seus posts, seus ganhos por mês e a divisão de views que
+  paga mais. Mensagens de erro em português e ícone novo no Umbrel.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store

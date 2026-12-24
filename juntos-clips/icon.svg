@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72">
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#7C5CFF"/>
-      <stop offset="1" stop-color="#22D3EE"/>
-    </linearGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="108" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2E2850"/><stop offset="1" stop-color="#101014"/></linearGradient>
+    <linearGradient id="p" x1="0" y1="30.22" x2="0" y2="77.78" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#CBC6FF"/><stop offset="0.42" stop-color="#A79BFF"/><stop offset="1" stop-color="#6A4BD8"/></linearGradient>
   </defs>
-  <rect width="32" height="32" rx="8" fill="url(#g)"/>
-  <path d="M12 9.5v13l10-6.5-10-6.5z" fill="white"/>
+  <rect x="18" y="18" width="72" height="72" fill="url(#b)"/>
+  <path d="M45.88 40.66V67.34L69.66 54Z" fill="url(#p)" stroke="url(#p)" stroke-width="20.88" stroke-linejoin="round"/>
+  <ellipse cx="47.63" cy="52.26" rx="2.47" ry="4.35" fill="#15131C"/>
+  <ellipse cx="59.22" cy="52.26" rx="2.47" ry="4.35" fill="#15131C"/>
 </svg>
