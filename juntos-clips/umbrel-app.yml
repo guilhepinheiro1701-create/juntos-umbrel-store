@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.19.0"
+version: "1.20.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,45 +40,18 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Novo na 1.19.0: conversa do Lumi refeita. O texto aparece enquanto ele
-  escreve, os cartões entram com animação e no lugar certo da resposta, e nada
-  mais some e recomeça. Ele escreve tabelas, listas de tarefas, dicas e
-  destaques, e desenha 11 cartões novos: linhas por rede, colunas, funil,
-  medidor, antes e agora, linha do tempo, passos, roteiro, post pronto, opções
-  e prioridades. O status mostra o que ele está fazendo de verdade. O Lumi
-  ganhou uma aba própria no lugar do botão flutuante. App 1.12.0.
+  Novo na 1.20.0: tudo o que o site faz agora é nativo no app do celular
+  (1.13.0). Editor de clipe completo, com linha do tempo, camadas, legendas,
+  enquadramento e som; Brand Kit, modelos de legenda, aprendizado, thumbnails,
+  plano, análises e configurações; arquivo, busca e filtros na Revisão;
+  hashtags, sugestões e avisos de cada rede ao postar; e todas as opções ao
+  criar um projeto.
 
 
-  Novo na 1.18.0: push do Google no app do Android. Os avisos chegam na hora,
-  com o app fechado, fora de casa também e sem aviso fixo. Vão criptografados.
-  Para ligar, siga os cinco passos em Ajustes > Avisos no celular. App 1.11.0.
-
-
-  O TikTok aceita 5 vídeos a cada 24 horas por este caminho.
-  Agora o sexto espera a vaga e sai sozinho, em vez de falhar. Em Ajustes >
-  Redes sociais dá para fazer a própria conta curtir cada vídeo novo no
-  YouTube, Instagram e Facebook.
-
-
-  Conheça o Lumi, o vaga-lume que mora no ClipForge. Converse com ele no
-  site e no app 1.10.0: ele lê suas métricas, posts, clipes e campanhas da
-  Viewx, desenha gráficos e planos na conversa e dá dicas de quem estudou
-  cortes a fundo. Roda no seu servidor, com o modelo que você já tem no
-  Ollama. Antes de postar, apagar ou editar, ele mostra um cartão e espera o
-  seu toque. Ele também manda pedidos para o Claude: em Ajustes > Claude dá
-  para ligar uma rotina que começa o trabalho na hora.
-
-
-  Corrija o Lumi e ele aprende: a lição vale nas próximas conversas e dá para
-  apagar quando quiser.
-
-
-  Modos de postagem: Manual, Regrado (só o que você aprovou ganha horário) e
-  Sem leis (todo clipe pronto vai para a fila). Começa no Manual.
-
-
-  Viewx com sete partes: ranking de todas as campanhas somadas, comparação com
-  outros clipadores, seus posts, seus ganhos por mês e a divisão de views que
-  paga mais. Mensagens de erro em português e ícone novo no Umbrel.
+  Correções: um vídeo não é mais postado duas vezes por toque duplo ou queda
+  de rede; análise ou render que morria num reinício não fica mais preso;
+  editar durante o render não deixa mais o clipe marcado como pronto na versão
+  antiga; reconectar uma conta faz a nova tentativa funcionar; avisos e erros
+  que saíam em inglês agora saem em português.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
