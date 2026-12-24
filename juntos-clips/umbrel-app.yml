@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.20.0"
+version: "1.21.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,18 +40,21 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Novo na 1.20.0: tudo o que o site faz agora é nativo no app do celular
-  (1.13.0). Editor de clipe completo, com linha do tempo, camadas, legendas,
-  enquadramento e som; Brand Kit, modelos de legenda, aprendizado, thumbnails,
-  plano, análises e configurações; arquivo, busca e filtros na Revisão;
-  hashtags, sugestões e avisos de cada rede ao postar; e todas as opções ao
-  criar um projeto.
+  Novo na 1.21.0 (app 1.14.0): corrigida a queda do app no celular. Se ele
+  cair de novo, o motivo é guardado e chega ao seu servidor sozinho.
 
 
-  Correções: um vídeo não é mais postado duas vezes por toque duplo ou queda
-  de rede; análise ou render que morria num reinício não fica mais preso;
-  editar durante o render não deixa mais o clipe marcado como pronto na versão
-  antiga; reconectar uma conta faz a nova tentativa funcionar; avisos e erros
-  que saíam em inglês agora saem em português.
+  O Lumi saiu da barra de baixo e agora fica no topo de todas as abas. O que
+  ele escreve vira cartão sempre que deve: ganchos, roteiros, planos e passo a
+  passo.
+
+
+  No celular: 22 widgets para a tela inicial, notificação ao vivo com Now Bar
+  (desligada até você ligar), modo descanso com o celular deitado e animações
+  novas em todo o app. Tudo em Configurações.
+
+
+  Nas redes sociais, outra conta sua pode curtir os vídeos postados, 2 minutos
+  depois de saírem (YouTube, Instagram e Facebook; o TikTok não permite).
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
