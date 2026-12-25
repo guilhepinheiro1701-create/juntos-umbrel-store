@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.26.0"
+version: "1.26.1"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,7 +40,13 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Novo na 1.26.0 (app 1.19.0): biblioteca com 147 músicas livres para usar,
+  Novo na 1.26.1: renderizar um clipe não espera mais a análise inteira de um
+  vídeo longo; a análise dá passagem e continua depois. A câmera para de fugir
+  da pessoa por causa de microfone ou mão. Música com capa entra como áudio, e
+  um link que falha ao baixar agora mostra o motivo.
+
+
+  Na 1.26.0 (app 1.19.0): biblioteca com 147 músicas livres para usar,
   separadas por clima (suspense, mistério, terror, triste, emocionante,
   inspirador, épico, energia, engraçado e calmo). O ClipForge escolhe a que
   combina com o assunto do clipe e a deixa baixa, sob a voz. Ela baixa sozinha
