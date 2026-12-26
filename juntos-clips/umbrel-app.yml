@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.29.0"
+version: "1.30.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,59 +40,18 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Novo na 1.29.0 (app 1.22.0): títulos, legendas e hashtags no padrão dos
-  cortes mais vistos da Viewx: frase curta de amigo, hashtag da campanha
-  primeiro e os nomes de quem aparece, com hashtags no título do YouTube. As
-  músicas ganharam 37 batidas de trap e rap livres para usar, agora as
-  preferidas da escolha automática. Elas baixam sozinhas depois da atualização.
+  Novo na 1.30.0 (app 1.23.0): o ClipForge entra no app Modos e Rotinas da
+  Samsung, com opções próprias no Se (views em um dia, post que saiu ou falhou,
+  posição na Viewx e outras) e no Então (notificação ao vivo, avisos e luz na
+  borda da tela).
 
 
-  Também nesta versão: mude o texto e o horário de um post agendado,
-  no site, no app e pelo Claude. O painel Liberar métricas agora mostra o passo
-  a passo de cada rede. Uma atualização no meio de um envio ao Instagram ou ao
-  Facebook não derruba mais o post: ele sai de novo sozinho. As curtidas do
-  YouTube agora são conferidas, e tentadas de novo quando ele não guarda.
+  Também nesta versão: Now Bar com anel de progresso, cores e animação, e
+  sem o travamento da versão anterior. O painel de métricas se atualiza a cada
+  segundo, com uma bolinha que pisca. Vídeo que o Instagram recusa duas vezes é
+  refeito e enviado de novo. O Claude pode curtir os últimos posts com todas as
+  suas contas, com pausas.
 
 
-  A Agenda mostra todos os posts agendados, mesmo com muitos na fila. Os
-  trechos sugeridos em Concorrentes ficaram certeiros. A notificação ao vivo não
-  leva mais o nome do Gemini, e o ícone das notificações é o rosto do ClipForge.
-
-
-  Novo na 1.27.0: aba Concorrentes. Siga canais do YouTube, TikTok e Instagram,
-  veja quais vídeos passaram do normal, os horários e assuntos que rendem, e
-  receba um aviso quando um deles emplacar. Pesquise assuntos e dê nota aos
-  títulos. O Claude ganhou 20 funções novas para estudar concorrentes.
-
-
-  Na 1.26.0 (app 1.19.0): biblioteca com 147 músicas livres para usar,
-  separadas por clima (suspense, mistério, terror, triste, emocionante,
-  inspirador, épico, energia, engraçado e calmo). O ClipForge escolhe a que
-  combina com o assunto do clipe e a deixa baixa, sob a voz. Ela baixa sozinha
-  depois da atualização. O crédito que a licença pede entra na legenda.
-
-
-  Os efeitos sonoros automáticos saíram. O TikTok posta para todo mundo sem
-  perguntar. A escolha dos cortes melhorou: tira saudação e conversa de
-  apresentador, prefere 15 a 40 segundos e aprende com as suas visualizações.
-
-
-  Na 1.25.0: tutorial passo a passo de cada rede dentro do
-  painel Curtidas, da permissão até a primeira curtida, com o que fazer se der
-  errado.
-
-
-  Na 1.24.0: painel "Curtidas" em Ajustes, no site e no app.
-  Ele mostra, em cada rede, a conta que posta e as suas outras contas que
-  curtem, cada uma com a sua chave, a quantidade de curtidas e o botão
-  "Testar no último post".
-
-
-  Dá para adicionar até três outras contas suas por rede no YouTube, Instagram
-  e Facebook. Nada é postado nelas. O TikTok não deixa apps curtirem.
-
-
-  Ao conectar no Google, agora dá para escolher a conta. No app, conectar de
-  novo não perde mais a permissão das métricas.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
