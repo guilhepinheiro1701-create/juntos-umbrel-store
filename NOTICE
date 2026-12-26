@@ -1,0 +1,21 @@
+juntos para Android
+Distribuído sob a GNU General Public License v3.0 (arquivo LICENSE).
+
+Inclui código e recursos de:
+
+BitChord, de kushagrasinghx (GPL-3.0)
+https://github.com/kushagrasinghx/BitChord
+Vidro líquido, barra de abas, controles e formas em app/src/main/kotlin/lol/juntos/play/ui/glass, adaptados.
+
+backdrop / AndroidLiquidGlass, de Kyant0 (Apache-2.0), na cópia modificada pelo BitChord
+https://github.com/Kyant0/AndroidLiquidGlass
+
+Partes que o BitChord credita a: liquid_glass_easy (MIT, (c) 2025 Ahmed Gamil), Echo Music (GPL-3.0) e Convx (GPL-3.0).
+
+media3-ffmpeg-decoder, do Jellyfin (GPL-3.0)
+https://github.com/jellyfin/jellyfin-androidx-media
+
+Inter, de The Inter Project Authors (SIL Open Font License 1.1, em licenses/Inter-OFL.txt)
+https://github.com/rsms/inter
+
+Os logotipos dos serviços de streaming pertencem aos seus donos e são carregados do TMDB. Este app usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.
