@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.32.1"
+version: "1.32.2"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,9 +40,8 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Novo na 1.32.1: a câmera reconhece quem está de lado. Em podcast, quando a
-  pessoa falava olhando pro vizinho de mesa, ela sumia do quadro e a câmera
-  seguia as mãos. Agora ela fica no rosto.
+  Novo na 1.32.2: texto comprido em cima do vídeo não corta mais nas beiradas.
+  Quando uma linha não cabe na tela, a letra diminui até caber.
 
 
 submitter: juntos
