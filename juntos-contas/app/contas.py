@@ -6,6 +6,10 @@ profile the position of everything watched, the "Minha lista" and what was
 finished. The phone app, the TV and the PC all talk to this same API, so a
 film paused on the TV continues on the phone where it stopped.
 
+It is also the source hub: the addons and indexers the admin adds are asked
+once, here, for every device (/api/streams, and /addon/<key> for players that
+take Stremio addons).
+
 It also fronts TorrServer (the "ts" service in the same app): the phone asks
 /ts/stream?... with its session token and the bytes come from the Umbrel, so
 TorrServer itself is never exposed. Offline downloads on the phone read the
@@ -24,17 +28,24 @@ import re
 import secrets
 import socket
 import sqlite3
+import struct
 import threading
 import time
+import unicodedata
+import urllib.error
 import urllib.parse
+import urllib.request
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from xml.etree import ElementTree
 
 PORT = int(os.environ.get("CONTAS_PORT", "8097"))
 DATA = os.environ.get("CONTAS_DATA", "/data")
 TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
 TS_PORT = int(os.environ.get("TS_PORT", "8090"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.0.2"
+VERSION = "1.1.0"
 
 PAIR_SECONDS = 600
 WATCHED_RATIO = 0.92
@@ -76,6 +87,10 @@ db.executescript(
     CREATE TABLE IF NOT EXISTS pairs (
         code TEXT PRIMARY KEY, device TEXT NOT NULL, created INTEGER NOT NULL,
         token TEXT, account_id INTEGER);
+    CREATE TABLE IF NOT EXISTS sources (
+        id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, url TEXT NOT NULL,
+        apikey TEXT, enabled INTEGER NOT NULL DEFAULT 1, indexers INTEGER NOT NULL DEFAULT 1,
+        added INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     """
 )
@@ -197,6 +212,488 @@ def number(body, key, required=True):
     return value
 
 
+# ---------- source hub ----------
+# Every device asks this server once; it asks all the sources at the same time,
+# merges the answers and remembers them. A source is an address the admin added:
+#   stremio  an addon (…/manifest.json)
+#   prowlarr a Prowlarr, which answers for all the indexers set up in it
+#   torznab  a Torznab feed (Jackett, one Prowlarr indexer, …)
+#   archive  the Internet Archive's own films, the one source that ships enabled
+KINDS = ("stremio", "prowlarr", "torznab", "archive")
+MAX_SOURCES = 200
+MAX_ANSWER = 12 * 1024 * 1024
+SOURCE_SECONDS = 10
+RUN_SECONDS = 14
+KEEP_SECONDS = 30 * 60
+UA = "juntos-contas/" + VERSION
+HEX40 = re.compile(r"^[0-9a-fA-F]{40}$")
+BTIH = re.compile(r"xt=urn:btih:([0-9a-zA-Z]{32,40})")
+IMDB = re.compile(r"^tt\d{1,12}$")
+hub_pool = ThreadPoolExecutor(max_workers=48, thread_name_prefix="hub")
+hub_lock = threading.Lock()
+hub_runs = {}
+hub_health = {}
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def fetch(url, headers=None, timeout=SOURCE_SECONDS, limit=MAX_ANSWER, follow=True):
+    """GET with a size cap. Returns (status, body, location)."""
+    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+        raise ValueError("bad scheme")
+    req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
+    opener = urllib.request.build_opener() if follow else urllib.request.build_opener(NoRedirect)
+    try:
+        with opener.open(req, timeout=timeout) as r:
+            data = r.read(limit + 1)
+            if len(data) > limit:
+                raise ValueError("answer too large")
+            return r.status, data, None
+    except urllib.error.HTTPError as e:
+        if not follow and e.code in (301, 302, 303, 307, 308):
+            return e.code, b"", e.headers.get("Location")
+        raise
+
+
+def fetch_json(url, headers=None, timeout=SOURCE_SECONDS):
+    return json.loads(fetch(url, headers, timeout)[1])
+
+
+def clean_hash(value):
+    """An info hash as 40 hex digits, from hex or base32, or None."""
+    value = (value or "").strip()
+    if HEX40.match(value):
+        return value.lower()
+    if len(value) == 32:
+        try:
+            return base64.b32decode(value.upper()).hex()
+        except ValueError:
+            return None
+    return None
+
+
+def magnet_hash(link):
+    m = BTIH.search(link or "")
+    return clean_hash(m.group(1)) if m else None
+
+
+def torrent_hash(data):
+    """SHA-1 of the bencoded "info" value of a .torrent file."""
+    def skip(i, depth=0):
+        if depth > 40:
+            raise ValueError("too deep")
+        c = data[i:i + 1]
+        if c == b"i":
+            return data.index(b"e", i) + 1
+        if c in (b"l", b"d"):
+            i += 1
+            while data[i:i + 1] != b"e":
+                if i >= len(data):
+                    raise ValueError("truncated")
+                i = skip(i, depth + 1)
+            return i + 1
+        colon = data.index(b":", i, i + 12)
+        end = colon + 1 + int(data[i:colon])
+        if end > len(data):
+            raise ValueError("truncated")
+        return end
+
+    if data[:1] != b"d":
+        return None
+    i = 1
+    while data[i:i + 1] != b"e":
+        key_end = skip(i)
+        key = data[data.index(b":", i) + 1:key_end]
+        value_end = skip(key_end)
+        if key == b"info":
+            return hashlib.sha1(data[key_end:value_end]).hexdigest()
+        i = value_end
+    return None
+
+
+def plain(s):
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def matches(release, want):
+    """Whether a free-text search result really is the title that was asked for."""
+    name = " " + plain(release) + " "
+    if not any(" " + t + " " in name for t in (plain(x) for x in want["titles"]) if t):
+        return False
+    if want["type"] == "movie":
+        years = re.findall(r"\b(?:19|20)\d\d\b", name)
+        inside = " ".join(plain(t) for t in want["titles"])
+        years = [y for y in years if y not in inside.split()]
+        if want["year"] and years and not any(abs(int(y) - want["year"]) <= 1 for y in years):
+            return False
+        return not re.search(r"\bs\d{1,2} ?e\d{1,3}\b", name)
+    s, e = want["season"], want["episode"]
+    one = re.search(r"\bs0*(\d{1,2}) ?e0*(\d{1,3})\b", name) or re.search(r"\b0*(\d{1,2})x0*(\d{1,3})\b", name)
+    if one:
+        return int(one.group(1)) == s and int(one.group(2)) == e
+    # A pack: the season it names has to be this one.
+    pack = re.search(r"\b(?:s|season|temporada) ?0*(\d{1,2})\b", name) or re.search(r"\b0*(\d{1,2}) ?a? ?temporada\b", name)
+    return bool(pack) and int(pack.group(1)) == s
+
+
+def human(n):
+    n = float(n)
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024:
+            return f"{n:.1f} {unit}"
+        n /= 1024
+    return f"{n:.1f} TB"
+
+
+def stream(source, title, info_hash, size=None, seeders=None, via=None, url=None, file_idx=None, filename=None):
+    # Stremio's own shape, so any player that reads addons reads this too.
+    size = int(size) if size else None
+    seeders = int(seeders) if seeders is not None else None
+    line = " ".join(x for x in (f"👤 {seeders}" if seeders is not None else "", f"💾 {human(size)}" if size else "",
+                                f"⚙️ {via or source}") if x)
+    out = {"name": source, "provider": source, "title": f"{title}\n{line}", "seeders": seeders, "size": size}
+    if info_hash:
+        out["infoHash"] = info_hash
+        if file_idx is not None:
+            out["fileIdx"] = file_idx
+    else:
+        out["url"] = url
+    if filename:
+        out["behaviorHints"] = {"filename": filename}
+    return out
+
+
+def queries(want):
+    """What to type in a free-text search: each known title, with the year or the episode."""
+    out = []
+    for t in want["titles"]:
+        t = " ".join(re.sub(r"[^\w\s]", " ", t).split())
+        if want["type"] == "movie":
+            q1 = f"{t} {want['year']}" if want["year"] else t
+        else:
+            q1 = f"{t} S{want['season']:02d}E{want['episode']:02d}"
+        if t and q1 not in out:
+            out.append(q1)
+    return out[:3]
+
+
+def ask_stremio(src, want):
+    sid = want["id"] if want["type"] == "movie" else f"{want['id']}:{want['season']}:{want['episode']}"
+    body = fetch_json(f"{src['url']}/stream/{want['type']}/{sid}.json")
+    out = []
+    for s in body.get("streams") or []:
+        if not isinstance(s, dict):
+            continue
+        h = clean_hash(s.get("infoHash")) or magnet_hash(s.get("url"))
+        url = s.get("url") if isinstance(s.get("url"), str) and s["url"].startswith(("http://", "https://")) else None
+        if not h and not url:
+            continue
+        item = {k: s[k] for k in ("title", "description", "fileIdx", "behaviorHints", "seeders", "size") if s.get(k) is not None}
+        item.update({"name": f"{src['name']} {s.get('name') or ''}".strip(), "provider": src["name"]})
+        item["infoHash" if h else "url"] = h or url
+        out.append(item)
+    return out
+
+
+def resolve_hashes(items):
+    """Results that only carry a download link: follow it to a magnet or read the .torrent."""
+    def one(item):
+        try:
+            link = item["link"]
+            for _ in range(4):
+                if link.startswith("magnet:"):
+                    return magnet_hash(link)
+                _, data, where = fetch(link, limit=4 * 1024 * 1024, timeout=6, follow=False)
+                if where is None:
+                    return torrent_hash(data)
+                link = where if where.startswith("magnet:") else urllib.parse.urljoin(link, where)
+        except (OSError, ValueError, IndexError):
+            pass
+        return None
+
+    ready = [i for i in items if i["hash"]]
+    todo = sorted((i for i in items if not i["hash"] and i["link"]), key=lambda i: -(i["seeders"] or 0))[:12]
+    if todo:
+        # A pool of its own: waiting on hub_pool from inside hub_pool could lock it up.
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for item, h in zip(todo, pool.map(one, todo)):
+                if h:
+                    item["hash"] = h
+                    ready.append(item)
+    return ready
+
+
+def ask_prowlarr(src, want):
+    found = []
+    for query in queries(want)[:2]:
+        qs = urllib.parse.urlencode({"query": query, "type": "search", "limit": 100,
+                                     "categories": 2000 if want["type"] == "movie" else 5000})
+        found += fetch_json(f"{src['url']}/api/v1/search?{qs}", {"X-Api-Key": src["apikey"] or ""}, timeout=RUN_SECONDS)
+    items = [{"title": r.get("title") or "", "size": r.get("size"), "seeders": r.get("seeders"), "via": r.get("indexer"),
+              "hash": clean_hash(r.get("infoHash")) or magnet_hash(r.get("magnetUrl")) or magnet_hash(r.get("guid")),
+              "link": r.get("downloadUrl") or r.get("magnetUrl") or ""}
+             for r in found if isinstance(r, dict) and r.get("protocol", "torrent") == "torrent"]
+    items = resolve_hashes([i for i in items if matches(i["title"], want)])
+    return [stream(src["name"], i["title"], i["hash"], i["size"], i["seeders"], i["via"]) for i in items]
+
+
+def torznab_url(src, **params):
+    joiner = "&" if "?" in src["url"] else "?"
+    if src["apikey"]:
+        params["apikey"] = src["apikey"]
+    return src["url"] + joiner + urllib.parse.urlencode(params)
+
+
+def parse_torznab(data):
+    # No DTD: that is where XML bombs live, and a feed has no use for one.
+    if b"<!DOCTYPE" in data[:4096] or b"<!ENTITY" in data:
+        raise ValueError("DTD not allowed")
+    root = ElementTree.fromstring(data)
+    if root.tag == "error":
+        raise ValueError("torznab error " + (root.get("description") or root.get("code") or ""))
+    items = []
+    for item in root.iter("item"):
+        attrs = {a.get("name"): a.get("value") for a in item if a.tag.endswith("}attr")}
+        enclosure = item.find("enclosure")
+        link = attrs.get("magneturl") or (enclosure.get("url") if enclosure is not None else None) or item.findtext("link") or ""
+        size = item.findtext("size") or attrs.get("size") or (enclosure.get("length") if enclosure is not None else None)
+        seeders = attrs.get("seeders")
+        via = next((x.text for x in item if x.tag in ("jackettindexer", "prowlarrindexer") and x.text), None)
+        items.append({"title": item.findtext("title") or "", "link": link, "via": via,
+                      "size": int(size) if size and size.isdigit() else None,
+                      "seeders": int(seeders) if seeders and seeders.isdigit() else None,
+                      "hash": clean_hash(attrs.get("infohash")) or magnet_hash(link)})
+    return items
+
+
+def ask_torznab(src, want):
+    found = []
+    for query in queries(want)[:2]:
+        data = fetch(torznab_url(src, t="search", q=query, cat=2000 if want["type"] == "movie" else 5000, limit=100),
+                     timeout=RUN_SECONDS)[1]
+        found += parse_torznab(data)
+    items = resolve_hashes([i for i in found if matches(i["title"], want)])
+    return [stream(src["name"], i["title"], i["hash"], i["size"], i["seeders"], i["via"]) for i in items]
+
+
+def ask_archive(src, want):
+    if want["type"] != "movie":
+        return []
+    names = " OR ".join('"' + t.replace('"', " ") + '"' for t in want["titles"])
+    params = [("q", f"title:({names}) AND collection:(feature_films) AND format:(MPEG4 OR h.264)"),
+              ("rows", "20"), ("output", "json")]
+    params += [("fl[]", f) for f in ("identifier", "title", "year", "btih", "item_size")]
+    body = fetch_json(f"{src['url']}/advancedsearch.php?" + urllib.parse.urlencode(params))
+    out = []
+    for d in (body.get("response") or {}).get("docs") or []:
+        title, year = str(d.get("title") or ""), str(d.get("year") or "")
+        if matches(f"{title} {year}", want) and clean_hash(d.get("btih")):
+            # The Archive is itself a web seed for each of its torrents.
+            out.append(stream(src["name"], f"{title} ({year or '?'})", clean_hash(d["btih"]), d.get("item_size"), 20))
+    return out
+
+
+ASK = {"stremio": ask_stremio, "prowlarr": ask_prowlarr, "torznab": ask_torznab, "archive": ask_archive}
+
+
+def seed_sources():
+    if setting("sources_seeded") is None:
+        q("INSERT INTO sources(name,kind,url,apikey,enabled,added) VALUES(?,?,?,?,1,?)",
+          ("Internet Archive", "archive", "https://archive.org", None, now_ms()))
+        set_setting("sources_seeded", "1")
+
+
+def addon_key():
+    key = setting("addon_key")
+    if not key:
+        key = secrets.token_urlsafe(18)
+        set_setting("addon_key", key)
+    return key
+
+
+def describe(want):
+    """Fills in the title and year when the device did not send them, or sent only the translated one."""
+    try:
+        meta = fetch_json(f"https://v3-cinemeta.strem.io/meta/{want['type']}/{want['id']}.json", timeout=4).get("meta") or {}
+        if isinstance(meta.get("name"), str) and plain(meta["name"]) not in [plain(t) for t in want["titles"]]:
+            want["titles"].append(meta["name"])
+        year = re.search(r"\d{4}", str(meta.get("releaseInfo") or meta.get("year") or ""))
+        if want["year"] is None and year:
+            want["year"] = int(year.group())
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+class Run:
+    """One search, shared by every device that asks for the same title."""
+
+    def __init__(self, want):
+        self.want = want
+        self.started = time.monotonic()
+        self.cond = threading.Condition()
+        self.streams = {}
+        self.waiting = 0
+        self.done = False
+        threading.Thread(target=self.work, daemon=True).start()
+
+    def work(self):
+        described = threading.Event()
+
+        def look():
+            try:
+                describe(self.want)
+            finally:
+                described.set()
+
+        threading.Thread(target=look, daemon=True).start()
+        now = time.monotonic()
+        rows = [dict(r) for r in q("SELECT * FROM sources WHERE enabled=1")]
+        # Three failures in a row rest a source for five minutes, so a dead one never slows a search.
+        rows = [r for r in rows if hub_health.get(r["id"], {}).get("rest", 0) < now]
+        with self.cond:
+            self.waiting = len(rows)
+        for src in rows:
+            hub_pool.submit(self.one, src, described)
+        with self.cond:
+            self.cond.wait_for(lambda: self.waiting <= 0, timeout=RUN_SECONDS + 4)
+            self.done = True
+            self.cond.notify_all()
+
+    def one(self, src, described):
+        t0 = time.monotonic()
+        found, error = [], None
+        try:
+            if src["kind"] != "stremio":
+                described.wait(5)
+            found = ASK[src["kind"]](src, self.want)
+        except Exception as exc:  # noqa: BLE001  one bad source never spoils the others
+            error = type(exc).__name__ if not isinstance(exc, urllib.error.HTTPError) else f"HTTP {exc.code}"
+        old = hub_health.get(src["id"], {})
+        fails = old.get("fails", 0) + 1 if error else 0
+        hub_health[src["id"]] = {"ms": int((time.monotonic() - t0) * 1000), "found": len(found), "error": error,
+                                 "fails": fails, "rest": time.monotonic() + 300 if fails >= 3 else 0}
+        with self.cond:
+            for s in found:
+                key = f"{s['infoHash']}:{s.get('fileIdx', '')}" if s.get("infoHash") else s["url"]
+                have = self.streams.get(key)
+                if have is None:
+                    self.streams[key] = s
+                elif (s.get("seeders") or 0) > (have.get("seeders") or 0):
+                    have["seeders"] = s["seeders"]
+            self.waiting -= 1
+            self.cond.notify_all()
+
+    def answer(self, wait, after=0):
+        """What there is as soon as it grows past [after], or when the search or the wait ends."""
+        with self.cond:
+            self.cond.wait_for(lambda: self.done or len(self.streams) > after, timeout=wait)
+            return list(self.streams.values()), self.done
+
+
+def hub_run(want):
+    key = (want["type"], want["id"], want["season"], want["episode"])
+    now = time.monotonic()
+    with hub_lock:
+        for k in [k for k, r in hub_runs.items() if now - r.started > KEEP_SECONDS]:
+            del hub_runs[k]
+        run = hub_runs.get(key)
+        # An empty answer is not worth remembering for long: a source may just have been down.
+        if run is None or (run.done and not run.streams and now - run.started > 60):
+            run = hub_runs[key] = Run(want)
+        return run
+
+
+def wanted(kind, imdb, season=None, episode=None, titles=(), year=None):
+    if kind not in ("movie", "series") or not IMDB.match(imdb or ""):
+        raise Fail(400, "bad_id")
+    series = kind == "series"
+    return {"type": kind, "id": imdb, "season": int(season or 1) if series else None,
+            "episode": int(episode or 1) if series else None,
+            "titles": [t[:200] for t in titles if t and t.strip()][:2], "year": year}
+
+
+def test_source(kind, url, key):
+    """Checks an address before it is saved, and says how many indexers are behind it."""
+    if kind == "stremio":
+        manifest = fetch_json(url + "/manifest.json")
+        names = [r if isinstance(r, str) else (r or {}).get("name") for r in manifest.get("resources") or []]
+        if "stream" not in names:
+            raise Fail(400, "no_streams")
+        return str(manifest.get("name") or "Addon")[:40], 1
+    if kind == "prowlarr":
+        rows = fetch_json(url + "/api/v1/indexer", {"X-Api-Key": key or ""})
+        return "Prowlarr", sum(1 for r in rows if r.get("enable") and r.get("protocol") == "torrent")
+    if kind == "torznab":
+        data = fetch(torznab_url({"url": url, "apikey": key}, t="caps"))[1]
+        if b"<caps" not in data[:4096]:
+            raise Fail(400, "not_torznab")
+        return urllib.parse.urlsplit(url).hostname or "Torznab", 1
+    raise Fail(400, "bad_kind")
+
+
+# ---------- the phone app's updates ----------
+# The admin drops a new APK here once and every phone signed in to this Umbrel
+# updates itself from it. Android only accepts one signed with the same key.
+APP_ID = "lol.juntos.play"
+APP_DIR = os.path.join(DATA, "app")
+MAX_APK = 150 * 1024 * 1024
+APP_LOCK = threading.Lock()
+
+
+def apk_info(path):
+    """Package, versionCode and versionName from an APK's binary manifest, and the ABIs it carries."""
+    with zipfile.ZipFile(path) as z:
+        if z.getinfo("AndroidManifest.xml").file_size > 4 << 20:
+            raise ValueError("manifest")
+        data = z.read("AndroidManifest.xml")
+        abis = sorted({n.split("/")[1] for n in z.namelist() if n.startswith("lib/") and n.count("/") == 2})
+    strings, ids, pos = [], [], 8
+    while pos + 8 <= len(data):
+        kind, head, size = struct.unpack_from("<HHI", data, pos)
+        if size < 8:
+            break
+        if kind == 0x0001:
+            count, _, flags, start = struct.unpack_from("<IIII", data, pos + 8)
+            for off in struct.unpack_from(f"<{count}I", data, pos + head):
+                at = pos + start + off
+                if flags & 0x100:
+                    at += 2 if data[at] & 0x80 else 1
+                    n, at = (((data[at] & 0x7F) << 8) | data[at + 1], at + 2) if data[at] & 0x80 else (data[at], at + 1)
+                    strings.append(data[at:at + n].decode("utf-8", "replace"))
+                else:
+                    n = struct.unpack_from("<H", data, at)[0]
+                    strings.append(data[at + 2:at + 2 + n * 2].decode("utf-16-le", "replace"))
+        elif kind == 0x0180:
+            ids = struct.unpack_from(f"<{(size - 8) // 4}I", data, pos + 8)
+        elif kind == 0x0102:
+            first, step, count = struct.unpack_from("<HHH", data, pos + 24)
+            out = {"abis": abis}
+            for i in range(count):
+                _, name, _, _, value = struct.unpack_from("<IIIII", data, pos + 16 + first + i * step)
+                res = ids[name] if name < len(ids) else 0
+                if res == 0x0101021B:
+                    out["versionCode"] = value
+                elif res == 0x0101021C:
+                    out["versionName"] = strings[value][:40]
+                elif strings[name] == "package":
+                    out["package"] = strings[value]
+            return out
+        pos += size
+    raise ValueError("no manifest element")
+
+
+def app_info():
+    try:
+        with open(os.path.join(APP_DIR, "app.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "juntos-contas/" + VERSION
     protocol_version = "HTTP/1.1"
@@ -290,6 +787,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path.startswith("/ts/"):
                 return self.torrserver(method)
+            if method == "GET" and path.startswith("/addon/"):
+                return self.addon(path)
             if method in ("GET", "HEAD") and path in ("/", "/index.html"):
                 return self.static("page.html", "text/html; charset=utf-8")
             if method == "GET" and path == "/icon.svg":
@@ -353,6 +852,14 @@ class Handler(BaseHTTPRequestHandler):
             ("GET", "pair/poll"): self.pair_poll,
             ("POST", "pair/approve"): self.pair_approve,
             ("POST", "admin/invite"): self.rotate_invite,
+            ("GET", "sources"): self.get_sources,
+            ("POST", "sources"): self.add_source,
+            ("PATCH", "sources/#"): self.edit_source,
+            ("DELETE", "sources/#"): self.delete_source,
+            ("GET", "streams"): self.get_streams,
+            ("GET", "app"): self.get_app,
+            ("PUT", "app"): self.put_app,
+            ("GET", "app/apk"): self.get_apk,
         }
         handler = routes.get(key)
         if handler is None:
@@ -637,6 +1144,174 @@ class Handler(BaseHTTPRequestHandler):
         q("UPDATE pairs SET token=?, account_id=? WHERE code=?", (token, acc["id"], code))
         self.send_json(200, {"ok": True, "device": row["device"]})
 
+    # ---------- source hub ----------
+    def query(self):
+        return {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
+
+    def admin(self):
+        acc = self.session()
+        if not acc["admin"]:
+            raise Fail(403, "not_admin")
+        return acc
+
+    def sources_payload(self, acc):
+        out = []
+        for r in q("SELECT * FROM sources ORDER BY id"):
+            h = hub_health.get(r["id"], {})
+            item = {"id": r["id"], "name": r["name"], "kind": r["kind"], "enabled": bool(r["enabled"]),
+                    "indexers": r["indexers"], "ms": h.get("ms"), "found": h.get("found"), "error": h.get("error")}
+            if acc["admin"]:
+                # Only the host: addon addresses and feeds often carry a private key in the path.
+                item["host"] = urllib.parse.urlsplit(r["url"]).netloc
+            out.append(item)
+        return {"sources": out, "addon": f"/addon/{addon_key()}/manifest.json"}
+
+    def get_sources(self):
+        self.send_json(200, self.sources_payload(self.session()))
+
+    def add_source(self):
+        acc = self.admin()
+        b = self.body()
+        kind = text(b, "kind", 12)
+        if kind not in KINDS or kind == "archive":
+            raise Fail(400, "bad_kind")
+        url = text(b, "url", 6000).replace("stremio://", "https://").rstrip("/")
+        url = re.sub(r"/manifest\.json$", "", url)
+        if urllib.parse.urlsplit(url).scheme not in ("http", "https") or not urllib.parse.urlsplit(url).hostname:
+            raise Fail(400, "bad_url")
+        key = text(b, "key", 200, required=False)
+        if q("SELECT COUNT(*) AS n FROM sources", one=True)["n"] >= MAX_SOURCES:
+            raise Fail(409, "too_many_sources")
+        if q("SELECT id FROM sources WHERE url=?", (url,), one=True):
+            raise Fail(409, "source_exists")
+        try:
+            name, count = test_source(kind, url, key)
+        except urllib.error.HTTPError as e:
+            raise Fail(400, "bad_key" if e.code in (401, 403) else "source_error")
+        except (OSError, ValueError, AttributeError):
+            raise Fail(400, "source_unreachable")
+        name = text(b, "name", 40, required=False) or name
+        q("INSERT INTO sources(name,kind,url,apikey,enabled,indexers,added) VALUES(?,?,?,?,1,?,?)",
+          (name, kind, url, key, count, now_ms()))
+        with hub_lock:
+            hub_runs.clear()
+        self.send_json(201, self.sources_payload(acc))
+
+    def edit_source(self, sid):
+        acc = self.admin()
+        q("UPDATE sources SET enabled=? WHERE id=?", (1 if self.body().get("enabled") else 0, sid))
+        hub_health.pop(sid, None)
+        with hub_lock:
+            hub_runs.clear()
+        self.send_json(200, self.sources_payload(acc))
+
+    def delete_source(self, sid):
+        acc = self.admin()
+        q("DELETE FROM sources WHERE id=?", (sid,))
+        with hub_lock:
+            hub_runs.clear()
+        self.send_json(200, self.sources_payload(acc))
+
+    def get_streams(self):
+        self.session()
+        p = self.query()
+        try:
+            wait = min(max(float(p.get("wait", "3")), 0), 20)
+            after = int(p.get("after", "0"))
+            year = int(p["year"]) if p.get("year") else None
+            want = wanted(p.get("type"), p.get("id"), p.get("season"), p.get("episode"), [p.get("title")], year)
+        except ValueError:
+            raise Fail(400, "bad_query")
+        streams, done = hub_run(want).answer(wait, after)
+        self.send_json(200, {"streams": streams, "done": done})
+
+    def addon(self, path):
+        """The same search as a Stremio addon, for the TV, the PC or any player that takes addons."""
+        parts = path.split("/")[2:]
+        if not parts or not hmac.compare_digest(parts[0].encode(), addon_key().encode()):
+            raise Fail(404, "not_found")
+        rest = [urllib.parse.unquote(p) for p in parts[1:]]
+        if rest == ["manifest.json"]:
+            return self.send_json(200, {
+                "id": "lol.juntos.contas", "version": VERSION, "name": "juntos (Umbrel)",
+                "description": "Todas as fontes cadastradas no juntos Contas, numa resposta só.",
+                "resources": ["stream"], "types": ["movie", "series"], "idPrefixes": ["tt"], "catalogs": []})
+        if len(rest) == 3 and rest[0] == "stream" and rest[2].endswith(".json"):
+            ids = rest[2][:-5].split(":")
+            try:
+                want = wanted(rest[1], ids[0], *(ids[1:3]))
+            except ValueError:
+                raise Fail(400, "bad_id")
+            streams, _ = hub_run(want).answer(RUN_SECONDS, 1 << 30)
+            streams = sorted(streams, key=lambda s: -(s.get("seeders") or 0))
+            return self.send_json(200, {"streams": streams, "cacheMaxAge": 600 if streams else 30})
+        raise Fail(404, "not_found")
+
+    # ---------- the phone app's updates ----------
+    def get_app(self):
+        self.session()
+        info = app_info()
+        if info is None:
+            raise Fail(404, "no_app")
+        self.send_json(200, info)
+
+    def put_app(self):
+        acc = self.session()
+        # Whatever goes wrong, the rest of the upload must not be read as a request.
+        self.close_connection = True
+        if not acc["admin"]:
+            raise Fail(403, "not_admin")
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > MAX_APK:
+            raise Fail(413, "too_large")
+        os.makedirs(APP_DIR, exist_ok=True)
+        with APP_LOCK:
+            tmp = os.path.join(APP_DIR, "novo.apk")
+            sha, left = hashlib.sha256(), length
+            try:
+                with open(tmp, "wb") as f:
+                    while left:
+                        chunk = self.rfile.read(min(left, 1 << 20))
+                        if not chunk:
+                            raise Fail(400, "cut_short")
+                        f.write(chunk)
+                        sha.update(chunk)
+                        left -= len(chunk)
+                try:
+                    info = apk_info(tmp)
+                except (ValueError, KeyError, IndexError, struct.error, zipfile.BadZipFile, NotImplementedError):
+                    raise Fail(400, "bad_apk")
+                if info.get("package") != APP_ID or not info.get("versionCode"):
+                    raise Fail(400, "other_app")
+                old = app_info()
+                if old and old["versionCode"] > info["versionCode"]:
+                    raise Fail(409, "older_version")
+                info.update(size=length, sha256=sha.hexdigest(), updated=now_ms())
+                os.replace(tmp, os.path.join(APP_DIR, "juntos.apk"))
+                with open(os.path.join(APP_DIR, "app.json.tmp"), "w", encoding="utf-8") as f:
+                    json.dump(info, f)
+                os.replace(f.name, os.path.join(APP_DIR, "app.json"))
+            finally:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+        log(f"app do celular: {info['versionName']} ({info['versionCode']})")
+        self.send_json(200, info)
+
+    def get_apk(self):
+        self.session()
+        try:
+            f = open(os.path.join(APP_DIR, "juntos.apk"), "rb")
+        except OSError:
+            raise Fail(404, "no_app")
+        with f:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.android.package-archive")
+            self.send_header("Content-Length", str(os.fstat(f.fileno()).st_size))
+            self.cors()
+            self.end_headers()
+            while chunk := f.read(256 * 1024):
+                self.wfile.write(chunk)
+
     # ---------- TorrServer ----------
     def torrserver(self, method):
         self.session()
@@ -742,6 +1417,7 @@ def tune_torrserver():
 
 def main():
     invite_code()
+    seed_sources()
     threading.Thread(target=tune_torrserver, daemon=True).start()
     log(f"juntos Contas {VERSION} na porta {PORT}, TorrServer em {TS_HOST}:{TS_PORT}")
     Server(("0.0.0.0", PORT), Handler).serve_forever()

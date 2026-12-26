@@ -4,7 +4,7 @@ name: juntos Contas
 tagline: Accounts, profiles and watch sync for juntos on the phone, TV and PC
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-contas/icon.svg
 category: media
-version: "1.0.2"
+version: "1.1.0"
 port: 8097
 description: >-
   The server behind the juntos phone app. One account per person and up to six
@@ -18,6 +18,11 @@ description: >-
   TorrServer is never exposed; only signed-in devices reach it.
 
 
+  Sources are managed here too: Prowlarr, Stremio addons and Torznab feeds the
+  admin adds answer every device, and players that take Stremio addons can use
+  them through this app's own addon address.
+
+
   The first account created is the admin and gets an invite code for the
   others. TVs sign in with a code approved on the phone. The juntos web can
   report progress with the SDK at /sdk.js.
@@ -29,10 +34,11 @@ repo: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
 support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
 gallery: []
 releaseNotes: >-
-  Profile photos: pick a photo for each profile and it shows on the TV, the
-  PC and the phone. Faster playback start: the stream proxy now passes bytes
-  through as they arrive, and TorrServer gets a bigger cache and more
-  connections the first time it runs.
+  Source hub: add as many sources as you like (Prowlarr with all its indexers
+  at once, Stremio addons, Jackett or any Torznab address) and the phone, the
+  TV and the PC all use them. This Umbrel asks them together, removes repeats
+  and remembers the answers. Phone app updates: send the APK here once and
+  every signed-in phone updates itself.
 dependencies: []
 path: ""
 defaultUsername: ""

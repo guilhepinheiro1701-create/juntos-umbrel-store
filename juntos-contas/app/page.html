@@ -38,6 +38,10 @@
   .card p { margin: 8px 10px 10px; font-size: 13px; opacity: .85; }
   .muted { opacity: .6; font-size: 14px; } .err { color: #ff8a80; min-height: 1.2em; }
   code { background: rgba(0,0,0,.35); padding: 3px 8px; border-radius: 8px; font-size: 15px; }
+  .src { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,.1); }
+  .src > div { flex: 1; min-width: 0; } .src b { display: block; } .src span { font-size: 13px; opacity: .65; }
+  .src button { padding: 9px 14px; }
+  .on { outline: 2px solid var(--brand); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -71,6 +75,28 @@
       <p class="err" id="pairMsg"></p>
     </div>
     <div class="glass">
+      <h2>Fontes</h2>
+      <p class="muted">Tudo o que estiver aqui é consultado uma vez pelo Umbrel e vale para o celular, a TV e o PC.</p>
+      <div id="sources"></div>
+      <div id="addSource" hidden>
+        <div class="row" id="kinds"></div>
+        <p class="muted" id="kindHelp"></p>
+        <input id="srcUrl" placeholder="Endereço" autocomplete="off" spellcheck="false">
+        <input id="srcKey" placeholder="Chave de API" autocomplete="off" spellcheck="false" hidden>
+        <button id="srcAdd">Adicionar fonte</button>
+        <p class="err" id="srcMsg"></p>
+      </div>
+      <p class="muted">Na TV e no PC, instale este addon do Stremio para usar as mesmas fontes:</p>
+      <p><code id="addonUrl" style="word-break:break-all"></code> <button class="ghost" id="copyAddon">Copiar</button></p>
+    </div>
+    <div class="glass" id="appBox" hidden>
+      <h2>App do celular</h2>
+      <p class="muted" id="appNow"></p>
+      <input type="file" id="apk" accept=".apk,application/vnd.android.package-archive">
+      <button id="sendApk">Enviar atualização</button>
+      <p class="err" id="apkMsg"></p>
+    </div>
+    <div class="glass">
       <h2>Continuar assistindo</h2>
       <div class="row" id="profiles" style="margin-bottom:14px"></div>
       <div class="grid" id="cw"></div>
@@ -88,7 +114,12 @@ async function api(method, path, body) {
   return d
 }
 const MSG = { bad_login: 'E-mail ou senha incorretos', bad_invite: 'Código de convite inválido', email_taken: 'Este e-mail já tem conta',
-  short_password: 'A senha precisa de 6 caracteres', bad_email: 'E-mail inválido', bad_code: 'Código inválido ou expirado' }
+  short_password: 'A senha precisa de 6 caracteres', bad_email: 'E-mail inválido', bad_code: 'Código inválido ou expirado',
+  bad_url: 'Endereço inválido', bad_key: 'O serviço recusou a chave de API', source_exists: 'Essa fonte já está na lista',
+  source_unreachable: 'O Umbrel não conseguiu abrir esse endereço', source_error: 'O serviço respondeu com erro',
+  no_streams: 'Esse addon não oferece fontes de vídeo', not_torznab: 'Esse endereço não é um Torznab', too_many_sources: 'Limite de fontes atingido',
+  not_admin: 'Só o administrador pode mudar isso', bad_apk: 'Esse arquivo não é um APK', other_app: 'Esse APK não é do juntos',
+  older_version: 'Já existe uma versão mais nova aqui', too_large: 'Arquivo grande demais' }
 $('swap').onclick = () => { signup = !signup; $('name').hidden = !signup
   $('authTitle').textContent = signup ? 'Criar conta' : 'Entrar'; $('go').textContent = signup ? 'Criar' : 'Entrar'
   $('swap').textContent = signup ? 'Já tenho conta' : 'Criar conta'; api('GET', '/health').then((h) => { $('invite').hidden = !signup || !h.needsInvite }) }
@@ -110,7 +141,8 @@ function show(d) {
   $('profiles').innerHTML = ''
   d.profiles.forEach((p) => { const b = document.createElement('button'); b.className = 'ghost'; b.textContent = p.name
     b.onclick = () => load(p.id); $('profiles').appendChild(b) })
-  load(d.profiles[0].id)
+  load(d.profiles[0].id); loadSources()
+  if (d.account.admin) { $('addSource').hidden = false; $('appBox').hidden = false; loadApp() }
 }
 async function load(pid) {
   profile = pid
@@ -119,6 +151,61 @@ async function load(pid) {
     <div class="bar"><i style="width:${Math.min(100, (i.position / (i.duration || 1)) * 100)}%"></i></div>
     <p>${(i.title || i.id).replace(/</g, '&lt;')}${i.type === 'series' ? ` · T${i.season}E${i.episode}` : ''}</p></div>`).join('') ||
     '<p class="muted">Nada em andamento.</p>'
+}
+// ---------- fontes ----------
+const KIND = {
+  prowlarr: ['Prowlarr', 'Consulta de uma vez todos os indexadores que você ativou no Prowlarr. No Umbrel, instale o app Prowlarr; a chave fica em Settings › General.', 'http://prowlarr_server_1:9696', true],
+  stremio: ['Addon Stremio', 'Cole o endereço do manifest.json do addon.', '', false],
+  torznab: ['Jackett ou Torznab', 'Cole o "Torznab feed" copiado do Jackett e a chave de API.', '', true],
+}
+let kind = 'prowlarr'
+function pickKind(k) {
+  kind = k; $('kindHelp').textContent = KIND[k][1]; $('srcUrl').value = KIND[k][2]; $('srcKey').hidden = !KIND[k][3]
+  $('kinds').replaceChildren(...Object.keys(KIND).map((id) => { const b = document.createElement('button')
+    b.className = 'ghost' + (id === k ? ' on' : ''); b.textContent = KIND[id][0]; b.onclick = () => pickKind(id); return b }))
+}
+pickKind('prowlarr')
+const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e }
+async function loadSources() {
+  const d = await api('GET', '/sources'), admin = me.account.admin
+  $('addonUrl').textContent = location.origin + d.addon
+  $('sources').replaceChildren(...d.sources.map((s) => {
+    const row = document.createElement('div'), info = document.createElement('div'); row.className = 'src'
+    const state = !s.enabled ? 'Desligada' : s.error ? 'Sem resposta na última busca' : s.ms ? `${s.found} resultados em ${(s.ms / 1000).toFixed(1)} s` : 'Ainda não consultada'
+    info.append(el('b', s.name), el('span', [s.indexers > 1 ? s.indexers + ' indexadores' : '', s.host || '', state].filter(Boolean).join(', ')))
+    row.append(info)
+    if (admin) {
+      const t = el('button', s.enabled ? 'Desligar' : 'Ligar'); t.className = 'ghost'
+      t.onclick = () => api('PATCH', '/sources/' + s.id, { enabled: !s.enabled }).then(loadSources)
+      const x = el('button', 'Remover'); x.className = 'ghost'
+      x.onclick = () => confirm('Remover ' + s.name + '?') && api('DELETE', '/sources/' + s.id).then(loadSources)
+      row.append(t, x)
+    }
+    return row
+  }))
+}
+$('srcAdd').onclick = async () => {
+  $('srcMsg').textContent = 'Testando…'
+  try { await api('POST', '/sources', { kind, url: $('srcUrl').value.trim(), key: $('srcKey').value.trim() })
+    $('srcMsg').textContent = 'Fonte adicionada'; $('srcKey').value = ''; loadSources()
+  } catch (e) { $('srcMsg').textContent = MSG[e.message] || e.message }
+}
+$('copyAddon').onclick = async () => {
+  const text = $('addonUrl').textContent
+  try { await navigator.clipboard.writeText(text) } catch { const r = document.createRange(); r.selectNodeContents($('addonUrl')); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy') }
+  $('copyAddon').textContent = 'Copiado'
+}
+// ---------- app do celular ----------
+const loadApp = () => api('GET', '/app').then((a) => { $('appNow').textContent = `Versão ${a.versionName} guardada aqui. Os celulares conectados se atualizam por ela.` })
+  .catch(() => { $('appNow').textContent = 'Envie o APK do juntos: os celulares conectados a este Umbrel se atualizam sozinhos.' })
+$('sendApk').onclick = async () => {
+  const f = $('apk').files[0]; if (!f) return
+  $('apkMsg').textContent = 'Enviando…'
+  try {
+    const r = await fetch('/api/app', { method: 'PUT', headers: { Authorization: 'Bearer ' + token }, body: f }), d = await r.json()
+    if (!r.ok) throw new Error(d.error)
+    $('apkMsg').textContent = 'Versão ' + d.versionName + ' recebida'; loadApp()
+  } catch (e) { $('apkMsg').textContent = MSG[e.message] || 'O envio falhou' }
 }
 if (token) api('GET', '/me').then(show).catch(() => localStorage.removeItem('contas-token'))
 </script>

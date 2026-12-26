@@ -124,8 +124,24 @@
     return data.profiles
   }
 
+  /**
+   * Every release the Umbrel's sources have for a title, in the shape of a
+   * Stremio addon's streams. onFound gets the list each time it grows.
+   */
+  async function streams({ id, type, season, episode, title, year }, onFound = () => {}) {
+    const query = new URLSearchParams({ id, type, wait: 10 })
+    for (const [k, v] of Object.entries({ season, episode, title, year })) if (v != null) query.set(k, v)
+    let found = []
+    for (;;) {
+      query.set('after', found.length)
+      const r = await call('GET', '/streams?' + query)
+      if (r.streams.length !== found.length) onFound(found = r.streams)
+      if (r.done) return found
+    }
+  }
+
   window.JuntosContas = {
-    signIn, signOut, useProfile, report, progress, resumeAt, track, profiles, photoUrl, editProfile, setPhoto,
+    streams, signIn, signOut, useProfile, report, progress, resumeAt, track, profiles, photoUrl, editProfile, setPhoto,
     get state() { return state },
   }
 })()
