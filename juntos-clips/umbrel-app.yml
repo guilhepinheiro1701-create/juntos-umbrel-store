@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.32.0"
+version: "1.32.1"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,10 +40,9 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Novo na 1.32.0: os posts podem levar uma enquete sobre o tema do vídeo. No
-  Instagram ela sai como enquete de verdade; no TikTok e no Facebook, que não
-  aceitam enquete por aplicativo, vira uma pergunta na legenda. E a câmera agora
-  troca de posição no quadro exato do corte, sem deslizar no vídeo exportado.
+  Novo na 1.32.1: a câmera reconhece quem está de lado. Em podcast, quando a
+  pessoa falava olhando pro vizinho de mesa, ela sumia do quadro e a câmera
+  seguia as mãos. Agora ela fica no rosto.
 
 
 submitter: juntos
