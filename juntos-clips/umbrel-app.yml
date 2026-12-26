@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.30.0"
+version: "1.31.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,17 +40,10 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Novo na 1.30.0 (app 1.23.0): o ClipForge entra no app Modos e Rotinas da
-  Samsung, com opções próprias no Se (views em um dia, post que saiu ou falhou,
-  posição na Viewx e outras) e no Então (notificação ao vivo, avisos e luz na
-  borda da tela).
-
-
-  Também nesta versão: Now Bar com anel de progresso, cores e animação, e
-  sem o travamento da versão anterior. O painel de métricas se atualiza a cada
-  segundo, com uma bolinha que pisca. Vídeo que o Instagram recusa duas vezes é
-  refeito e enviado de novo. O Claude pode curtir os últimos posts com todas as
-  suas contas, com pausas.
+  Novo na 1.31.0: a câmera pode ficar aberta só num trecho do clipe e fechar
+  de novo depois, ou parar em uma pessoa escolhida em cada trecho. É o que mais
+  faltava para corrigir os clipes devolvidos na Revisão. O editor do site mostra
+  esses trechos como eles saem no vídeo.
 
 
 submitter: juntos
