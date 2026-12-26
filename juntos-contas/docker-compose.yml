@@ -102,7 +102,7 @@ configs:
       TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
       TS_PORT = int(os.environ.get("TS_PORT", "8090"))
       HERE = os.path.dirname(os.path.abspath(__file__))
-      VERSION = "1.1.0"
+      VERSION = "1.1.1"
 
       PAIR_SECONDS = 600
       WATCHED_RATIO = 0.92
@@ -285,6 +285,7 @@ configs:
       UA = "juntos-contas/" + VERSION
       HEX40 = re.compile(r"^[0-9a-fA-F]{40}$$")
       BTIH = re.compile(r"xt=urn:btih:([0-9a-zA-Z]{32,40})")
+      DUBBED = re.compile(r"dublad|\bdub\b|nacional|pt-?br|portugu", re.I)
       IMDB = re.compile(r"^tt\d{1,12}$$")
       hub_pool = ThreadPoolExecutor(max_workers=48, thread_name_prefix="hub")
       hub_lock = threading.Lock()
@@ -435,7 +436,27 @@ configs:
                   q1 = f"{t} S{want['season']:02d}E{want['episode']:02d}"
               if t and q1 not in out:
                   out.append(q1)
+          if want["type"] == "series" and want["titles"]:
+              # Dubbed series come out as whole seasons, named in Portuguese.
+              t = " ".join(re.sub(r"[^\w\s]", " ", want["titles"][0]).split())
+              if t:
+                  out.append(f"{t} {want['season']} temporada")
           return out[:3]
+
+
+      def search_all(want, one):
+          """Every query at the same time; one that fails costs only its own answers."""
+          asked = queries(want)
+          found, errors = [], []
+          with ThreadPoolExecutor(max_workers=len(asked) or 1) as pool:
+              for job in [pool.submit(one, q) for q in asked]:
+                  try:
+                      found += job.result()
+                  except (OSError, ValueError, ElementTree.ParseError) as e:
+                      errors.append(e)
+          if errors and not found:
+              raise errors[0]
+          return found
 
 
       def ask_stremio(src, want):
@@ -473,10 +494,10 @@ configs:
               return None
 
           ready = [i for i in items if i["hash"]]
-          todo = sorted((i for i in items if not i["hash"] and i["link"]), key=lambda i: -(i["seeders"] or 0))[:12]
+          todo = sorted((i for i in items if not i["hash"] and i["link"]), key=lambda i: (not DUBBED.search(i["title"]), -(i["seeders"] or 0)))[:16]
           if todo:
               # A pool of its own: waiting on hub_pool from inside hub_pool could lock it up.
-              with ThreadPoolExecutor(max_workers=6) as pool:
+              with ThreadPoolExecutor(max_workers=8) as pool:
                   for item, h in zip(todo, pool.map(one, todo)):
                       if h:
                           item["hash"] = h
@@ -485,11 +506,12 @@ configs:
 
 
       def ask_prowlarr(src, want):
-          found = []
-          for query in queries(want)[:2]:
+          def one(query):
               qs = urllib.parse.urlencode({"query": query, "type": "search", "limit": 100,
                                            "categories": 2000 if want["type"] == "movie" else 5000})
-              found += fetch_json(f"{src['url']}/api/v1/search?{qs}", {"X-Api-Key": src["apikey"] or ""}, timeout=RUN_SECONDS)
+              return fetch_json(f"{src['url']}/api/v1/search?{qs}", {"X-Api-Key": src["apikey"] or ""}, timeout=RUN_SECONDS)
+
+          found = search_all(want, one)
           items = [{"title": r.get("title") or "", "size": r.get("size"), "seeders": r.get("seeders"), "via": r.get("indexer"),
                     "hash": clean_hash(r.get("infoHash")) or magnet_hash(r.get("magnetUrl")) or magnet_hash(r.get("guid")),
                     "link": r.get("downloadUrl") or r.get("magnetUrl") or ""}
@@ -528,11 +550,12 @@ configs:
 
 
       def ask_torznab(src, want):
-          found = []
-          for query in queries(want)[:2]:
+          def one(query):
               data = fetch(torznab_url(src, t="search", q=query, cat=2000 if want["type"] == "movie" else 5000, limit=100),
                            timeout=RUN_SECONDS)[1]
-              found += parse_torznab(data)
+              return parse_torznab(data)
+
+          found = search_all(want, one)
           items = resolve_hashes([i for i in found if matches(i["title"], want)])
           return [stream(src["name"], i["title"], i["hash"], i["size"], i["seeders"], i["via"]) for i in items]
 

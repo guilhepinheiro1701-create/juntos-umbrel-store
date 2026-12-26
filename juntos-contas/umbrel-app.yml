@@ -4,7 +4,7 @@ name: juntos Contas
 tagline: Accounts, profiles and watch sync for juntos on the phone, TV and PC
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-contas/icon.svg
 category: media
-version: "1.1.0"
+version: "1.1.1"
 port: 8097
 description: >-
   The server behind the juntos phone app. One account per person and up to six
@@ -34,11 +34,10 @@ repo: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
 support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
 gallery: []
 releaseNotes: >-
-  Source hub: add as many sources as you like (Prowlarr with all its indexers
-  at once, Stremio addons, Jackett or any Torznab address) and the phone, the
-  TV and the PC all use them. This Umbrel asks them together, removes repeats
-  and remembers the answers. Phone app updates: send the APK here once and
-  every signed-in phone updates itself.
+  Better Portuguese search: series are also looked for as whole seasons under
+  their Brazilian name, which is how dubbed ones come out, every query to
+  Prowlarr and Torznab runs at the same time, and dubbed releases are resolved
+  first.
 dependencies: []
 path: ""
 defaultUsername: ""
