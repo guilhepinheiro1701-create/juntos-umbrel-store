@@ -102,7 +102,7 @@ configs:
       TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
       TS_PORT = int(os.environ.get("TS_PORT", "8090"))
       HERE = os.path.dirname(os.path.abspath(__file__))
-      VERSION = "1.1.1"
+      VERSION = "1.2.0"
 
       PAIR_SECONDS = 600
       WATCHED_RATIO = 0.92
@@ -141,6 +141,13 @@ configs:
               profile_id INTEGER NOT NULL, meta_id TEXT NOT NULL, type TEXT NOT NULL,
               title TEXT, poster TEXT, background TEXT, added INTEGER NOT NULL,
               deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (profile_id, meta_id));
+          CREATE TABLE IF NOT EXISTS lists (
+              profile_id INTEGER NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, updated INTEGER NOT NULL,
+              deleted INTEGER NOT NULL DEFAULT 0, changed INTEGER NOT NULL, PRIMARY KEY (profile_id, id));
+          CREATE TABLE IF NOT EXISTS list_items (
+              profile_id INTEGER NOT NULL, list_id TEXT NOT NULL, meta_id TEXT NOT NULL, type TEXT NOT NULL,
+              title TEXT, poster TEXT, background TEXT, added INTEGER NOT NULL,
+              deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (profile_id, list_id, meta_id));
           CREATE TABLE IF NOT EXISTS pairs (
               code TEXT PRIMARY KEY, device TEXT NOT NULL, created INTEGER NOT NULL,
               token TEXT, account_id INTEGER);
@@ -218,6 +225,9 @@ configs:
 
 
       MAX_PHOTO = 256 * 1024
+      MAX_LISTS = 200
+      MAX_TIME = 1 << 53  # clocks in milliseconds; whatever runs ahead is cut to now
+      MAX_LIST_ITEMS = 1000
 
 
       def progress_json(r):
@@ -258,13 +268,13 @@ configs:
           return value.strip()
 
 
-      def number(body, key, required=True):
+      def number(body, key, required=True, limit=1e7):
           value = body.get(key)
           if value is None:
               if required:
                   raise Fail(400, f"missing_{key}")
               return None
-          if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or value > 1e7:
+          if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or value > limit:
               raise Fail(400, f"bad_{key}")
           return value
 
@@ -473,6 +483,10 @@ configs:
               item = {k: s[k] for k in ("title", "description", "fileIdx", "behaviorHints", "seeders", "size") if s.get(k) is not None}
               item.update({"name": f"{src['name']} {s.get('name') or ''}".strip(), "provider": src["name"]})
               item["infoHash" if h else "url"] = h or url
+              # The trackers it names: with them the swarm is found seconds sooner.
+              trackers = [t for t in s.get("sources") or [] if isinstance(t, str) and t.startswith("tracker:") and len(t) < 200]
+              if h and trackers:
+                  item["sources"] = trackers[:8]
               out.append(item)
           return out
 
@@ -799,9 +813,9 @@ configs:
               self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
               self.send_header("Access-Control-Expose-Headers", "Content-Range, Content-Length, Accept-Ranges")
 
-          def body(self):
+          def body(self, limit=None):
               length = int(self.headers.get("Content-Length") or 0)
-              if length > MAX_BODY:
+              if length > (limit or MAX_BODY):
                   raise Fail(413, "too_large")
               if length == 0:
                   return {}
@@ -928,6 +942,9 @@ configs:
                   ("GET", "profiles/#/list"): self.get_list,
                   ("PUT", "profiles/#/list"): self.put_list,
                   ("DELETE", "profiles/#/list"): self.delete_list,
+                  ("GET", "profiles/#/lists"): self.get_lists,
+                  ("PUT", "profiles/#/lists"): self.put_lists,
+                  ("PUT", "tmdb"): self.put_tmdb,
                   ("POST", "pair/start"): self.pair_start,
                   ("GET", "pair/poll"): self.pair_poll,
                   ("POST", "pair/approve"): self.pair_approve,
@@ -1006,7 +1023,7 @@ configs:
 
           def me_payload(self, acc):
               profiles = [profile_json(p) for p in q("SELECT * FROM profiles WHERE account_id=? ORDER BY id", (acc["id"],))]
-              out = {"account": account_json(acc), "profiles": profiles}
+              out = {"account": account_json(acc), "profiles": profiles, "tmdb": setting("tmdb_key", "")}
               if acc["admin"]:
                   out["invite"] = invite_code()
               return out
@@ -1091,6 +1108,8 @@ configs:
               q("DELETE FROM progress WHERE profile_id=?", (pid,))
               q("DELETE FROM mylist WHERE profile_id=?", (pid,))
               q("DELETE FROM photos WHERE profile_id=?", (pid,))
+              q("DELETE FROM lists WHERE profile_id=?", (pid,))
+              q("DELETE FROM list_items WHERE profile_id=?", (pid,))
               self.send_json(200, self.me_payload(acc))
 
           def since(self):
@@ -1128,7 +1147,7 @@ configs:
               watched = 1 if b.get("watched") or (duration > 0 and position / duration >= WATCHED_RATIO) else 0
               source = b.get("source")
               source_json = json.dumps(source)[:4000] if isinstance(source, dict) else None
-              updated = int(number(b, "updated", required=False) or now_ms())
+              updated = int(number(b, "updated", required=False, limit=MAX_TIME) or now_ms())
               updated = min(updated, now_ms())
               old = q("SELECT updated FROM progress WHERE profile_id=? AND key=?", (pid, key), one=True)
               if old is not None and old["updated"] > updated:
@@ -1188,6 +1207,68 @@ configs:
               query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
               q("UPDATE mylist SET deleted=1, added=? WHERE profile_id=? AND meta_id=?",
                 (now_ms(), pid, (query.get("id") or [""])[0]))
+              self.send_json(200, {"ok": True})
+
+          # The lists a person makes and names. A device sends its whole copy of a
+          # list, marks of what was taken out included, and each title keeps the
+          # newest word on it: two phones editing the same list both win.
+          def lists_payload(self, pid, rows):
+              out = []
+              for r in rows:
+                  items = q("SELECT * FROM list_items WHERE profile_id=? AND list_id=? ORDER BY added DESC", (pid, r["id"]))
+                  out.append({"id": r["id"], "name": r["name"], "updated": r["updated"], "deleted": bool(r["deleted"]),
+                              "items": [list_json(i) for i in items]})
+              return out
+
+          def get_lists(self, pid):
+              acc = self.session()
+              self.profile(acc, pid)
+              now, since = now_ms(), self.since()
+              rows = q("SELECT * FROM lists WHERE profile_id=? AND changed>? ORDER BY updated DESC", (pid, since))
+              self.send_json(200, {"items": self.lists_payload(pid, rows), "now": now})
+
+          def put_lists(self, pid):
+              acc = self.session()
+              self.profile(acc, pid)
+              b = self.body(1 << 20)
+              lid = text(b, "id", 64)
+              if not META_ID.match(lid):
+                  raise Fail(400, "bad_id")
+              name = text(b, "name", 60)
+              items = b.get("items") or []
+              if not isinstance(items, list) or len(items) > MAX_LIST_ITEMS:
+                  raise Fail(400, "bad_items")
+              clean = []
+              now = now_ms()
+              for i in items:
+                  if not isinstance(i, dict) or not META_ID.match(text(i, "id", 128)) or i.get("type") not in ("movie", "series"):
+                      raise Fail(400, "bad_items")
+                  clean.append((pid, lid, i["id"], i["type"], text(i, "title", 200, False), text(i, "poster", 500, False),
+                                text(i, "background", 500, False), min(int(number(i, "added", required=False, limit=MAX_TIME) or now), now),
+                                1 if i.get("deleted") else 0))
+              old = q("SELECT 1 FROM lists WHERE profile_id=? AND id=?", (pid, lid), one=True)
+              if old is None and q("SELECT COUNT(*) AS n FROM lists WHERE profile_id=?", (pid,), one=True)["n"] >= MAX_LISTS:
+                  raise Fail(409, "too_many_lists")
+              updated = min(int(number(b, "updated", required=False, limit=MAX_TIME) or now), now)
+              with db_lock:
+                  db.execute("""INSERT INTO lists VALUES(?,?,?,?,?,?) ON CONFLICT(profile_id,id) DO UPDATE SET
+                      name=CASE WHEN excluded.updated>=lists.updated THEN excluded.name ELSE lists.name END,
+                      deleted=CASE WHEN excluded.updated>=lists.updated THEN excluded.deleted ELSE lists.deleted END,
+                      updated=MAX(excluded.updated, lists.updated), changed=excluded.changed""",
+                             (pid, lid, name, updated, 1 if b.get("deleted") else 0, now))
+                  db.executemany("""INSERT INTO list_items VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(profile_id,list_id,meta_id) DO UPDATE SET
+                      type=excluded.type, title=excluded.title, poster=excluded.poster, background=excluded.background,
+                      added=excluded.added, deleted=excluded.deleted WHERE excluded.added>=list_items.added""", clean)
+                  db.commit()
+              self.send_json(200, {"ok": True})
+
+          def put_tmdb(self):
+              """The house's TMDB key: every signed-in phone gets it and searches TMDB itself."""
+              self.admin()
+              key = text(self.body(), "key", 400, required=False) or ""
+              if key and not re.fullmatch(r"[A-Za-z0-9._-]{20,400}", key):
+                  raise Fail(400, "bad_key")
+              set_setting("tmdb_key", key)
               self.send_json(200, {"ok": True})
 
           # TV login, like "enter this code on your phone": the TV shows a code, the

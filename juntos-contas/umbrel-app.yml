@@ -4,7 +4,7 @@ name: juntos Contas
 tagline: Accounts, profiles and watch sync for juntos on the phone, TV and PC
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-contas/icon.svg
 category: media
-version: "1.1.1"
+version: "1.2.0"
 port: 8097
 description: >-
   The server behind the juntos phone app. One account per person and up to six
@@ -34,10 +34,14 @@ repo: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
 support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
 gallery: []
 releaseNotes: >-
-  Better Portuguese search: series are also looked for as whole seasons under
-  their Brazilian name, which is how dubbed ones come out, every query to
-  Prowlarr and Torznab runs at the same time, and dubbed releases are resolved
-  first.
+  Fixes progress sent by the phone app being refused, so what was paused on the
+  phone now shows up on the TV and the PC.
+
+
+  Named lists: each profile can make its own lists on the phone app, and they
+  are kept here and shared between its phones. The house's own TMDB key can be
+  stored here too, for faster search in Portuguese. Sources now pass on the
+  trackers they name, so a video finds its peers sooner.
 dependencies: []
 path: ""
 defaultUsername: ""
