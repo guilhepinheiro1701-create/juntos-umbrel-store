@@ -41,8 +41,9 @@ services:
 
 TAIL = """\
   # TorrServer streams a torrent over HTTP while it downloads. Only the server
-  # above reaches it (no port is published); the phone goes through /ts with
-  # its juntos session.
+  # above reaches its web side (8090 is not published); the phone goes through
+  # /ts with its juntos session. The published port speaks BitTorrent only, so
+  # that other peers can call in (see PeersListenPort in contas.py).
   ts:
     image: ghcr.io/yourok/torrserver:MatriX.152@sha256:3931b898b70cd30364efaebf1432fe4691237f33279653c534ee68dc1a412d4a
     restart: on-failure
@@ -53,6 +54,9 @@ TAIL = """\
       TS_TORR_DIR: /opt/ts/torrents
     volumes:
       - ${APP_DATA_DIR}/data/ts:/opt/ts
+    ports:
+      - "51897:51897/tcp"
+      - "51897:51897/udp"
     # Leaves room for juntos and the other apps.
     cpus: 2
 """

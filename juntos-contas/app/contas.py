@@ -46,7 +46,7 @@ DATA = os.environ.get("CONTAS_DATA", "/data")
 TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
 TS_PORT = int(os.environ.get("TS_PORT", "8090"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.2.2"
+VERSION = "1.2.3"
 
 PAIR_SECONDS = 600
 WATCHED_RATIO = 0.92
@@ -1526,6 +1526,10 @@ TS_TUNING = {
     "ConnectionsLimit": (25, 100),
     "ResponsiveMode": (False, True),
     "TorrentDisconnectTimeout": (30, 90),
+    # The port docker-compose.yml publishes. With a random one behind the
+    # container nobody can call in, and a peer whose own router is closed can
+    # only ever be reached that way.
+    "PeersListenPort": (0, 51897),
 }
 
 
