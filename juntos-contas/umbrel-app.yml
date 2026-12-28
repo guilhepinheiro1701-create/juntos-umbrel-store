@@ -4,7 +4,7 @@ name: juntos Contas
 tagline: Accounts, profiles and watch sync for juntos on the phone, TV and PC
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-contas/icon.svg
 category: media
-version: "1.2.1"
+version: "1.2.2"
 port: 8097
 description: >-
   The server behind the juntos phone app. One account per person and up to six
@@ -34,6 +34,11 @@ repo: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
 support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
 gallery: []
 releaseNotes: >-
+  When the player jumps to another point, or leaves, TorrServer is told at once:
+  the read left behind no longer holds up the new one, and a source nobody chose
+  stops downloading.
+
+
   When TorrServer cuts a video short, the phone is told at once and goes on from
   the same point, instead of waiting on a connection that would send nothing more.
 

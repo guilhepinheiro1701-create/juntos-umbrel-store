@@ -83,6 +83,7 @@ configs:
       import os
       import re
       import secrets
+      import select
       import socket
       import sqlite3
       import struct
@@ -102,7 +103,7 @@ configs:
       TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
       TS_PORT = int(os.environ.get("TS_PORT", "8090"))
       HERE = os.path.dirname(os.path.abspath(__file__))
-      VERSION = "1.2.1"
+      VERSION = "1.2.2"
 
       PAIR_SECONDS = 600
       WATCHED_RATIO = 0.92
@@ -1490,11 +1491,38 @@ configs:
               for name in ("Range", "If-Range"):
                   if self.headers.get(name):
                       headers[name] = self.headers[name]
+              done = threading.Event()
               try:
                   conn.request(method, target + ("?" + qs if qs else ""), headers=headers)
+                  threading.Thread(target=self.watch_client, args=(conn.sock, done), daemon=True).start()
                   resp = conn.getresponse()
-              except OSError:
+              except (OSError, http.client.HTTPException):
+                  done.set()
+                  conn.close()
                   raise Fail(502, "torrserver_down")
+              try:
+                  self.relay(method, conn, resp)
+              finally:
+                  done.set()
+
+          def watch_client(self, upstream, done):
+              """
+              Lets go of TorrServer the moment the player does. A read still waiting for
+              its piece would otherwise keep that piece first in line, ahead of the one
+              the player jumped to, and keep a release nobody chose downloading.
+              """
+              poll = select.poll()
+              poll.register(self.connection, select.POLLRDHUP)
+              try:
+                  while not done.is_set():
+                      if poll.poll(500):
+                          if not done.is_set():
+                              upstream.shutdown(socket.SHUT_RDWR)
+                          return
+              except (OSError, ValueError):
+                  pass
+
+          def relay(self, method, conn, resp):
               self.send_response(resp.status)
               length = resp.getheader("Content-Length")
               for name in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"):
