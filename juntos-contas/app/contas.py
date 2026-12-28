@@ -45,7 +45,7 @@ DATA = os.environ.get("CONTAS_DATA", "/data")
 TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
 TS_PORT = int(os.environ.get("TS_PORT", "8090"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 
 PAIR_SECONDS = 600
 WATCHED_RATIO = 0.92
@@ -1457,6 +1457,7 @@ class Handler(BaseHTTPRequestHandler):
             self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         except OSError:
             pass
+        sent = 0
         try:
             while True:
                 # read1, not read: read(n) waits until n bytes arrived, which on a
@@ -1469,11 +1470,16 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(f"{len(chunk):X}\r\n".encode() + chunk + b"\r\n")
                 else:
                     self.wfile.write(chunk)
+                sent += len(chunk)
             if chunked:
                 self.wfile.write(b"0\r\n\r\n")
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        except (OSError, http.client.HTTPException):
+            self.close_connection = True
         finally:
+            # TorrServer stopped short of what it promised: hang up, so the player
+            # asks again at once instead of waiting for bytes that never come.
+            if length and sent < int(length):
+                self.close_connection = True
             conn.close()
 
 
