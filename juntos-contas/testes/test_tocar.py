@@ -193,5 +193,23 @@ class Choosing(unittest.TestCase):
         self.assertTrue(tocar.read({"infoHash": GOOD, "title": "Filme 2024 HDCAM"})["junk"])
 
 
+
+class Light(unittest.TestCase):
+    """What is downloaded to keep: a release already small first, without falling for one too small."""
+    def test_order(self):
+        def o(text, gb, index=0):
+            return tocar.read({"title": text + " Dublado", "infoHash": "a" * 40, "fileIdx": index, "seeders": 50, "size": gb * GB})
+        heavy, fair, tiny = o("Filme 1080p x264", 14), o("Filme 1080p x265", 2.2), o("Filme 1080p x264", 0.5)
+        rank = lambda light: sorted((heavy, fair, tiny), key=lambda x: -tocar.score(x, True, 3, "switch", True) - tocar.lightness(x, light, True))
+        self.assertIs(rank(1)[0], fair)
+        self.assertIs(rank(2)[0], fair)
+        self.assertIs(rank(1)[1], heavy if tocar.lightness(heavy, 1, True) > tocar.lightness(tiny, 1, True) else tiny)
+        self.assertEqual(tocar.lightness(heavy, 0, True), 0)
+        self.assertEqual(tocar.lightness(o("Série completa 1080p", 40, None), 1, False), 0)
+        english = tocar.read({"title": "Filme 1080p x265", "infoHash": "b" * 40, "fileIdx": 0, "seeders": 50, "size": 2 * GB})
+        both = lambda x: tocar.score(x, True, 3, "switch", True) + tocar.lightness(x, 1, True)
+        self.assertGreater(both(heavy), both(english))  # small never beats dubbed
+
+
 if __name__ == "__main__":
     unittest.main()

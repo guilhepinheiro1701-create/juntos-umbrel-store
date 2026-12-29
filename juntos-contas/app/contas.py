@@ -51,7 +51,7 @@ DATA = os.environ.get("CONTAS_DATA", "/data")
 TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
 TS_PORT = int(os.environ.get("TS_PORT", "8090"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 
 PAIR_SECONDS = 600
 WATCHED_RATIO = 0.92
@@ -1748,7 +1748,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             raise Fail(400, "bad_query")
         failed = tuple(k for k in (p.get("avoid") or "").split(",") if k)[:20]
-        run = plays.get(None, hub_run, want, p.get("dubbed") == "1", quality, (p.get("device") or "")[:20], failed, at)
+        run = plays.get(None, hub_run, want, p.get("dubbed") == "1", quality, (p.get("device") or "")[:20], failed, at,
+                        {"1": 1, "2": 2}.get(p.get("light"), 0))
         self.send_json(200, run.answer(wait, p.get("seen")))
 
     def get_subtitles(self):

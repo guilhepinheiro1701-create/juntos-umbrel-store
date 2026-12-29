@@ -88,6 +88,19 @@ def score(o, dubbed, quality, device, movie, failed=()):
     return s
 
 
+# Megabits a second at which a modern release still looks right, sound included, from SD to 4K.
+LIGHT = (0.9, 1.0, 1.7, 2.9, 7.0)
+
+
+def lightness(o, light, movie):
+    """For a download: a release already made small comes sooner and takes less room; too small falls apart."""
+    if light <= 0 or not o["size"] or (not movie and o["hash"] and o["index"] is None):  # a whole season tells nothing
+        return 0.0
+    times = math.log2(o["size"] / (LIGHT[o["rank"]] * 1e6 / 8 * (6600 if movie else 2700)))
+    modern = 9.0 if re.search(r"x265|h\.?265|hevc", o["text"], re.I) else 0.0
+    return modern - (min(times * (16 if light == 2 else 11), 45.0) if times > 0 else 20.0 if times < -1.6 else 0.0)
+
+
 def is_video(h):
     if len(h) < 16:
         return False
@@ -180,7 +193,8 @@ class Torrents:
 class Play:
     """One title being got ready. Asked for again, it carries on from where it was."""
 
-    def __init__(self, search, torrents, want, dubbed, quality, device, failed, at):
+    def __init__(self, search, torrents, want, dubbed, quality, device, failed, at, light=0):
+        self.light = light
         self.search, self.ts, self.want = search, torrents, want
         self.dubbed, self.quality, self.device, self.failed, self.at = dubbed, quality, device, failed, at
         self.started = self.used = time.monotonic()
@@ -219,7 +233,7 @@ class Play:
                 break
         movie = self.want["type"] == "movie"
         best = {}
-        for o in sorted(got, key=lambda o: -score(o, self.dubbed, self.quality, self.device, movie, self.failed)):
+        for o in sorted(got, key=lambda o: -score(o, self.dubbed, self.quality, self.device, movie, self.failed) - lightness(o, self.light, movie)):
             best.setdefault(key(o), o)
         return [o for o in best.values() if key(o) not in self.failed][:RUNNERS]
 
@@ -357,8 +371,8 @@ class Plays:
     def __init__(self, torrents):
         self.torrents, self.lock, self.all = torrents, threading.Lock(), {}
 
-    def get(self, who, search, want, dubbed, quality, device, failed, at):
-        k = (want["type"], want["id"], want["season"], want["episode"], dubbed, quality, device, tuple(sorted(failed)))
+    def get(self, who, search, want, dubbed, quality, device, failed, at, light=0):
+        k = (want["type"], want["id"], want["season"], want["episode"], dubbed, quality, device, tuple(sorted(failed)), light)
         now = time.monotonic()
         with self.lock:
             for old in [x for x, p in self.all.items() if now - p.used > 300]:
@@ -367,5 +381,5 @@ class Plays:
             if p is None or (p.done and not p.result and now - p.started > 20):
                 if len(self.all) >= 40:
                     del self.all[min(self.all, key=lambda x: self.all[x].used)]
-                p = self.all[k] = Play(search(want), self.torrents, want, dubbed, quality, device, failed, at)
+                p = self.all[k] = Play(search(want), self.torrents, want, dubbed, quality, device, failed, at, light)
             return p

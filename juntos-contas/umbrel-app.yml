@@ -4,7 +4,7 @@ name: juntos Contas
 tagline: Accounts, profiles and watch sync for juntos on the phone, TV and PC
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-contas/icon.svg
 category: media
-version: "1.5.0"
+version: "1.5.1"
 port: 8097
 description: >-
   The server behind the juntos phone app. One account per person and up to six
@@ -34,12 +34,8 @@ repo: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
 support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
 gallery: []
 releaseNotes: >-
-  Roku: the home, titles and search now also come ready made from this server,
-  for devices too simple to put them together. The juntos channel for Roku,
-  installed from the phone app 1.5.0, needs this version.
-
-
-  Subtitles are also served as plain .srt files, and sign-in codes as pictures.
+  Downloads made from the Switch can ask for versions that are already small,
+  so they arrive sooner and take less of the card.
 dependencies: []
 path: ""
 defaultUsername: ""
