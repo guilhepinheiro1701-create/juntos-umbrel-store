@@ -43,6 +43,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from xml.etree import ElementTree
 
 import casa
+import quadros
 import tela
 import tocar
 
@@ -51,7 +52,7 @@ DATA = os.environ.get("CONTAS_DATA", "/data")
 TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
 TS_PORT = int(os.environ.get("TS_PORT", "8090"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.5.1"
+VERSION = "1.6.0"
 
 PAIR_SECONDS = 600
 WATCHED_RATIO = 0.92
@@ -955,7 +956,9 @@ TUNNEL_CONTROL = os.environ.get("TUNNEL_CONTROL", "https://controlplane.tailscal
 catalog = tela.Catalog(os.path.join(DATA, "catalogo"))
 page = tela.Page(os.path.join(DATA, "tela"), os.environ.get("TELA_DIR"))
 house = casa.House(catalog, page)
-plays = tocar.Plays(tocar.Torrents(TS_HOST, TS_PORT))
+torrents = tocar.Torrents(TS_HOST, TS_PORT)
+plays = tocar.Plays(torrents)
+frames = quadros.Quadros(torrents, os.path.join(DATA, "quadros"), log=lambda s: log(s))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1105,6 +1108,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.get_house(path[10:])
             if method == "GET" and path.startswith("/api/subtitle/"):
                 return self.get_subtitle(path[14:])
+            if method == "GET" and path.startswith("/api/frames/"):
+                return self.get_frame(path)
             if method == "GET" and path == "/api/qr":
                 return self.get_qr()
             if method == "GET" and path.startswith("/api/studios"):
@@ -1179,6 +1184,7 @@ class Handler(BaseHTTPRequestHandler):
             ("DELETE", "sources/#"): self.delete_source,
             ("GET", "streams"): self.get_streams,
             ("GET", "play"): self.get_play,
+            ("GET", "frames"): self.get_frames,
             ("GET", "subtitles"): self.get_subtitles,
             ("GET", "app"): self.get_app,
             ("PUT", "app"): self.put_app,
@@ -1751,6 +1757,30 @@ class Handler(BaseHTTPRequestHandler):
         run = plays.get(None, hub_run, want, p.get("dubbed") == "1", quality, (p.get("device") or "")[:20], failed, at,
                         {"1": 1, "2": 2}.get(p.get("light"), 0))
         self.send_json(200, run.answer(wait, p.get("seen")))
+
+    def get_frames(self):
+        """
+        The small pictures of the film at a /ts/stream address: the same link and
+        index, plus where it plays and whether the player has plenty in hand.
+        """
+        self.session()
+        p = self.query()
+        try:
+            got = frames.open(p.get("link") or "", int(p.get("index") or 0), float(p.get("at") or 0), p.get("calm") == "1")
+        except (ValueError, OverflowError):
+            raise Fail(400, "bad_query")
+        self.send_json(200, got)
+
+    def get_frame(self, path):
+        self.session()
+        got = quadros.NAME.match(path[len("/api/frames/"):])
+        if not got or not got.group(2):
+            raise Fail(404, "not_found")
+        focus = self.query().get("focus") or ""
+        data = frames.picture(got.group(1), int(got.group(2)), int(focus) if focus.isdigit() else None)
+        if data is None:
+            raise Fail(404, "no_frame")
+        self.send_bytes(data, "image/jpeg", "private, max-age=86400")
 
     def get_subtitles(self):
         self.session()
