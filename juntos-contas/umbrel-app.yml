@@ -4,7 +4,7 @@ name: juntos Contas
 tagline: Accounts, profiles and watch sync for juntos on the phone, TV and PC
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-contas/icon.svg
 category: media
-version: "1.3.0"
+version: "1.4.0"
 port: 8097
 description: >-
   The server behind the juntos phone app. One account per person and up to six
@@ -34,20 +34,13 @@ repo: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
 support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
 gallery: []
 releaseNotes: >-
-  TVs: a TV shows a code, a phone reads it and the account is there. The phone
-  lists the TVs, renames and removes them.
+  Samsung TVs and browsers: the same screens as the Android TV app, served at
+  /tela on this address. They keep themselves up to date, choose the source by
+  themselves on the server and work from outside the house too, with hotel mode.
 
 
-  Hotel mode: the admin sets the day and time a TV closes. From then on it is
-  refused and forgets the account, and only a code approved by the admin opens
-  it again.
-
-
-  Outside access: the admin can turn on an https address for TVs that have no
-  Tailscale of their own, from the phone app. It uses Tailscale Funnel, is off
-  until asked for, and makes the sign-in page reachable from the internet. Wrong
-  passwords and codes are now limited, and the first account can only be made at
-  home.
+  The catalogue, subtitles and studio pictures a TV asks for are kept here, so
+  rows open at once the second time.
 dependencies: []
 path: ""
 defaultUsername: ""

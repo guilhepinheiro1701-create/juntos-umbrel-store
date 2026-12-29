@@ -19,6 +19,7 @@ Standard library only, on the official Python image: nothing is built on the
 device.
 """
 import base64
+import gzip
 import hashlib
 import hmac
 import http.client
@@ -41,12 +42,15 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from xml.etree import ElementTree
 
+import tela
+import tocar
+
 PORT = int(os.environ.get("CONTAS_PORT", "8097"))
 DATA = os.environ.get("CONTAS_DATA", "/data")
 TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
 TS_PORT = int(os.environ.get("TS_PORT", "8090"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 
 PAIR_SECONDS = 600
 WATCHED_RATIO = 0.92
@@ -709,6 +713,27 @@ def wanted(kind, imdb, season=None, episode=None, titles=(), year=None):
             "titles": [t[:200] for t in titles if t and t.strip()][:2], "year": year}
 
 
+imdb_known = {}
+
+
+def imdb_of(kind, ref):
+    """The catalogue has numbers of its own (tmdb:862); sources only know IMDb's."""
+    if not re.fullmatch(r"tmdb:\d{1,9}", ref) or kind not in ("movie", "series"):
+        return ref
+    if (kind, ref) not in imdb_known:
+        data = catalog.read(f"{tela.LANGUAGE}/meta/{kind}/{urllib.parse.quote(ref)}.json")
+        if data is None:
+            raise Fail(502, "catalog_down")
+        meta = json.loads(data).get("meta") or {}
+        found = meta.get("imdb_id") or meta.get("imdbId") or ""
+        if not IMDB.match(found):
+            raise Fail(404, "no_imdb")
+        if len(imdb_known) > 2000:
+            imdb_known.clear()
+        imdb_known[(kind, ref)] = found
+    return imdb_known[(kind, ref)]
+
+
 def test_source(kind, url, key):
     """Checks an address before it is saved, and says how many indexers are behind it."""
     if kind == "stremio":
@@ -926,6 +951,11 @@ TUNNEL_TARGET = os.environ.get("TUNNEL_TARGET", "http://juntos-contas_server_1:8
 TUNNEL_CONTROL = os.environ.get("TUNNEL_CONTROL", "https://controlplane.tailscale.com")
 
 
+catalog = tela.Catalog(os.path.join(DATA, "catalogo"))
+page = tela.Page(os.path.join(DATA, "tela"), os.environ.get("TELA_DIR"))
+plays = tocar.Plays(tocar.Torrents(TS_HOST, TS_PORT))
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "juntos-contas/" + VERSION
     protocol_version = "HTTP/1.1"
@@ -954,6 +984,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, Range")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+        self.send_header("Access-Control-Max-Age", "86400")
         self.send_header("Access-Control-Expose-Headers", "Content-Range, Content-Length, Accept-Ranges")
 
     def body(self, limit=None):
@@ -1056,8 +1087,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.static("icon.svg", "image/svg+xml")
             if method == "GET" and path == "/sdk.js":
                 return self.static("sdk.js", "text/javascript; charset=utf-8")
+            if method in ("GET", "HEAD") and path == "/tela":
+                self.send_response(302)
+                self.send_header("Location", "/tela/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if method in ("GET", "HEAD") and path.startswith("/tela/"):
+                return self.tela(path[6:] or "index.html")
             if not path.startswith("/api/"):
                 raise Fail(404, "not_found")
+            if method == "GET" and path.startswith(("/api/catalog/", "/api/catalog-art/")):
+                return self.get_catalog(path)
+            if method == "GET" and path.startswith("/api/studios"):
+                return self.get_studio(path)
             parts = [p for p in path[5:].split("/") if p]
             handler = self.api(method, parts)
             if handler is None:
@@ -1127,6 +1170,8 @@ class Handler(BaseHTTPRequestHandler):
             ("PATCH", "sources/#"): self.edit_source,
             ("DELETE", "sources/#"): self.delete_source,
             ("GET", "streams"): self.get_streams,
+            ("GET", "play"): self.get_play,
+            ("GET", "subtitles"): self.get_subtitles,
             ("GET", "app"): self.get_app,
             ("PUT", "app"): self.put_app,
             ("GET", "app/apk"): self.get_apk,
@@ -1679,6 +1724,79 @@ class Handler(BaseHTTPRequestHandler):
         streams, done = hub_run(want).answer(wait, after)
         self.send_json(200, {"streams": streams, "done": done})
 
+    def get_play(self):
+        """
+        The address to play for a title, chosen here. Ask with wait and the last
+        stage seen; it answers when that changes: search, connect, then ready or
+        none. avoid takes the keys of what already failed on this device.
+        """
+        self.session()
+        p = self.query()
+        try:
+            wait = min(max(float(p.get("wait", "0")), 0), 20)
+            at = min(max(float(p.get("at", "0")), 0), 0.98)
+            quality = min(max(int(p.get("quality", "3")), 1), 4)
+            want = wanted(p.get("type"), imdb_of(p.get("type"), p.get("id") or ""), p.get("season"), p.get("episode"), [p.get("title")])
+        except ValueError:
+            raise Fail(400, "bad_query")
+        failed = tuple(k for k in (p.get("avoid") or "").split(",") if k)[:20]
+        run = plays.get(None, hub_run, want, p.get("dubbed") == "1", quality, (p.get("device") or "")[:20], failed, at)
+        self.send_json(200, run.answer(wait, p.get("seen")))
+
+    def get_subtitles(self):
+        self.session()
+        p = self.query()
+        try:
+            want = wanted(p.get("type"), imdb_of(p.get("type"), p.get("id") or ""), p.get("season"), p.get("episode"))
+        except ValueError:
+            raise Fail(400, "bad_query")
+        self.send_json(200, {"subtitles": tela.subtitles(want)})
+
+    # ---------- the screens for a Samsung or a browser (tela.py) ----------
+    def send_bytes(self, data, kind, cache):
+        packed = len(data) > 1000 and "gzip" in self.headers.get("Accept-Encoding", "") and not kind.startswith(("image/jp", "image/pn"))
+        if packed:
+            data = gzip.compress(data, 5)
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        if packed:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Cache-Control", cache)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.cors()
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def tela(self, name):
+        got = page.read(name)
+        if got is None and name == "index.html":
+            try:
+                got = page.read(name) if page.update() else None
+            except (OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
+                log(f"tela: {exc!r}")
+        if got is None:
+            raise Fail(503 if name == "index.html" else 404, "no_page" if name == "index.html" else "not_found")
+        data, kind, lasting = got
+        self.send_bytes(data, kind, "max-age=31536000, immutable" if lasting else "no-cache")
+
+    def get_catalog(self, path):
+        self.session()
+        _, _, what, rest = path.split("/", 3)
+        data = catalog.read(rest) if what == "catalog" else catalog.art(rest)
+        if data is None:
+            raise Fail(502, "catalog_down")
+        self.send_bytes(data, "application/json", "max-age=600")
+
+    def get_studio(self, path):
+        m = re.fullmatch(r"/api/studios(?:/([a-z0-9-]{1,40})(/logo)?)?", path)
+        got = m and page.read(f"estudios/{m[1] or 'lista'}.{'png' if m[2] else 'json'}")
+        if not got:
+            raise Fail(404, "not_found")
+        self.send_bytes(got[0], got[1], "max-age=86400")
+
     def addon(self, path):
         """The same search as a Stremio addon, for the TV, the PC or any player that takes addons."""
         parts = path.split("/")[2:]
@@ -1918,6 +2036,9 @@ def main():
     seed_sources()
     threading.Thread(target=tune_torrserver, daemon=True).start()
     threading.Thread(target=outside.settle, daemon=True).start()
+    if not page.fixed:
+        threading.Thread(target=page.follow, args=(log,), daemon=True).start()
+    threading.Thread(target=catalog.tidy, daemon=True).start()
     log(f"juntos Contas {VERSION} na porta {PORT}, TorrServer em {TS_HOST}:{TS_PORT}")
     Server(("0.0.0.0", PORT), Handler).serve_forever()
 

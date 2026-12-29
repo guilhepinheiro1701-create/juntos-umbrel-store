@@ -1,0 +1,197 @@
+"""Choosing what a simple device plays: /api/play against a make-believe TorrServer and addon.
+
+    python3 testes/test_tocar.py
+"""
+import http.client
+import http.server
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.parse
+
+APP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app")
+sys.path.insert(0, APP)
+import tocar  # noqa: E402
+
+PORT, TS, ADDON = 18397, 18398, 18399
+MKV = b"\x1aE\xdf\xa3" + b"\0" * 100_000
+GB = 10**9
+
+
+def h(n):
+    return format(n, "040x")
+
+
+DEAD, FAKE, SLOW, GOOD, DUB, DTS, DUBSLOW = (h(n) for n in range(1, 8))
+SIZE = 2 * GB  # 6600 s: plays at about 300 KB/s
+SPEED = {SLOW: 100_000, GOOD: 20_000_000, DUB: 20_000_000, DTS: 20_000_000, DUBSLOW: 60_000}
+
+
+class Quiet(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def reply(self, data, kind="application/json"):
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+class TorrServer(Quiet):
+    def do_GET(self):
+        parts = urllib.parse.urlsplit(self.path)
+        p = dict(urllib.parse.parse_qsl(parts.query, keep_blank_values=True))
+        ref = re.search(r"btih:(\w{40})", p["link"]).group(1)
+        if ref == DEAD:
+            return self.reply(b"{}")
+        if "stat" in p:
+            return self.reply(json.dumps({"file_stats": [
+                {"id": 1, "path": "Filme/leia-me.txt", "length": 10}, {"id": 2, "path": f"Filme/{ref[-1]}.mkv", "length": SIZE}]}).encode())
+        a, b = map(int, re.match(r"bytes=(\d+)-(\d+)", self.headers["Range"]).groups())
+        self.send_response(206)
+        self.send_header("Content-Length", str(b - a + 1))
+        self.end_headers()
+        left, speed = b - a + 1, SPEED.get(ref, 10**7)
+        first = b"<html>nada</html>" * 100 if ref == FAKE else MKV if a == 0 else b""
+        try:
+            while left > 0:
+                n = min(left, max(speed // 20, 1000))
+                self.wfile.write((first + b"\0" * n)[:n])
+                first = first[n:]
+                left -= n
+                time.sleep(n / speed)
+        except OSError:
+            pass
+
+
+TITLES = {
+    "tt0000001": [(DEAD, "Filme 1080p", 900), (FAKE, "Filme 1080p WEB", 800), (SLOW, "Filme 1080p BluRay", 700), (GOOD, "Filme 720p", 40)],
+    "tt0000002": [(GOOD, "Filme 1080p", 900), (DUB, "Filme 1080p Dublado", 20)],
+    "tt0000003": [(DTS, "Filme 1080p DTS-HD MA", 900), (GOOD, "Filme 720p AAC", 30)],
+    "tt0000004": [(DEAD, "Filme 1080p", 900)],
+    "tt0000005": [],
+}
+
+
+class Addon(Quiet):
+    def do_GET(self):
+        ref = re.search(r"tt\d+", self.path)
+        rows = TITLES.get(ref.group(), []) if ref else []
+        self.reply(json.dumps({"streams": [{"name": "x", "title": f"{t}\n👤 {n} 💾 2 GB", "infoHash": k} for k, t, n in rows]}).encode())
+
+
+def call(method, path, body=None, token=None):
+    conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=40)
+    conn.request(method, "/api" + path, json.dumps(body) if body is not None else None, {"Authorization": "Bearer " + token} if token else {})
+    res = conn.getresponse()
+    data = json.loads(res.read() or b"{}")
+    conn.close()
+    return res.status, data
+
+
+class Play(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.TemporaryDirectory()
+        for port, kind in ((TS, TorrServer), (ADDON, Addon)):
+            s = http.server.ThreadingHTTPServer(("127.0.0.1", port), kind)
+            s.daemon_threads = True
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+        cls.server = subprocess.Popen([sys.executable, os.path.join(APP, "contas.py")], env={
+            **os.environ, "CONTAS_PORT": str(PORT), "CONTAS_DATA": cls.dir.name, "TS_HOST": "127.0.0.1", "TS_PORT": str(TS), "NO_PROXY": "*", "no_proxy": "*"})
+        for _ in range(50):
+            try:
+                call("GET", "/health")
+                break
+            except OSError:
+                time.sleep(0.1)
+        cls.token = call("POST", "/auth/register", {"name": "Ana", "email": "ana@casa.lol", "password": "segredo123"})[1]["token"]
+        db = sqlite3.connect(os.path.join(cls.dir.name, "contas.db"))
+        cols = [r[1] for r in db.execute("PRAGMA table_info(sources)")]
+        db.execute("DELETE FROM sources")
+        row = {"kind": "stremio", "name": "x", "url": f"http://127.0.0.1:{ADDON}", "enabled": 1}
+        row = {k: v for k, v in row.items() if k in cols}
+        for r in db.execute("PRAGMA table_info(sources)"):
+            if r[3] and r[4] is None and not r[5]:
+                row.setdefault(r[1], 0 if "INT" in r[2].upper() else "")
+        db.execute(f"INSERT INTO sources ({','.join(row)}) VALUES ({','.join('?' * len(row))})", list(row.values()))
+        db.commit()
+        db.close()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.terminate()
+        cls.server.wait()
+        cls.dir.cleanup()
+
+    def play(self, ref, **more):
+        seen, stages, t0 = "", [], time.monotonic()
+        while time.monotonic() - t0 < 40:
+            q = urllib.parse.urlencode({"type": "movie", "id": ref, "wait": 15, "seen": seen, **more})
+            status, r = call("GET", "/play?" + q, token=self.token)
+            self.assertEqual(status, 200, r)
+            seen = r["stage"]
+            stages.append(seen)
+            if seen in ("ready", "none"):
+                r["seconds"] = time.monotonic() - t0
+                r["stages"] = stages
+                return r
+        self.fail("no answer")
+
+    def test_dead_fake_and_slow_ones_lose(self):
+        r = self.play("tt0000001")
+        self.assertEqual((r["key"], r["name"], r["format"]), (GOOD, "f.mkv" if GOOD[-1] == "f" else GOOD[-1] + ".mkv", "mkv"))
+        self.assertIn("index=2", r["url"])
+        self.assertLess(r["seconds"], 8)
+
+    def test_dubbed_when_asked(self):
+        self.assertEqual(self.play("tt0000002", dubbed=1)["key"], DUB)
+        self.assertEqual(self.play("tt0000002", dubbed=0)["key"], GOOD)
+
+    def test_what_the_tv_cannot_hear(self):
+        self.assertEqual(self.play("tt0000003", device="samsung")["key"], GOOD)
+        self.assertEqual(self.play("tt0000003")["key"], DTS)
+
+    def test_what_failed_is_not_offered_again(self):
+        self.assertEqual(self.play("tt0000002", avoid=GOOD)["key"], DUB)
+
+    def test_nothing(self):
+        self.assertEqual(self.play("tt0000005")["stage"], "none")
+        self.assertEqual(self.play("tt0000004")["stage"], "none")
+
+    def test_only_signed_in(self):
+        self.assertEqual(call("GET", "/play?type=movie&id=tt0000001")[0], 401)
+        self.assertEqual(call("GET", "/play?type=movie&id=x", token=self.token)[0], 400)
+
+    def test_the_address_plays(self):
+        r = self.play("tt0000002")
+        conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+        conn.request("GET", r["url"] + "&t=" + self.token, headers={"Range": "bytes=0-99999"})
+        res = conn.getresponse()
+        self.assertEqual((res.status, res.read(4)), (206, MKV[:4]))
+        conn.close()
+
+
+class Choosing(unittest.TestCase):
+    def test_episode_in_a_pack(self):
+        files = [{"id": i, "path": f"S/Serie.S02E{i:02d}.1080p.mkv", "length": GB + i} for i in range(1, 13)]
+        self.assertEqual(tocar.choose(files, "", None, 2, 1)["id"], 1)
+        self.assertEqual(tocar.choose(files, "", None, 2, 11)["id"], 11)
+
+    def test_reading_names(self):
+        o = tocar.read({"infoHash": GOOD, "title": "Filme.2024.2160p.DUAL.mkv\n👤 9", "seeders": 9})
+        self.assertEqual((o["quality"], o["dubbed"], o["junk"]), ("4K", True, False))
+        self.assertTrue(tocar.read({"infoHash": GOOD, "title": "Filme 2024 HDCAM"})["junk"])
+
+
+if __name__ == "__main__":
+    unittest.main()
