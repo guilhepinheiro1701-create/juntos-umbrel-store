@@ -42,6 +42,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from xml.etree import ElementTree
 
+import casa
 import tela
 import tocar
 
@@ -50,7 +51,7 @@ DATA = os.environ.get("CONTAS_DATA", "/data")
 TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
 TS_PORT = int(os.environ.get("TS_PORT", "8090"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 
 PAIR_SECONDS = 600
 WATCHED_RATIO = 0.92
@@ -953,6 +954,7 @@ TUNNEL_CONTROL = os.environ.get("TUNNEL_CONTROL", "https://controlplane.tailscal
 
 catalog = tela.Catalog(os.path.join(DATA, "catalogo"))
 page = tela.Page(os.path.join(DATA, "tela"), os.environ.get("TELA_DIR"))
+house = casa.House(catalog, page)
 plays = tocar.Plays(tocar.Torrents(TS_HOST, TS_PORT))
 
 
@@ -1099,6 +1101,12 @@ class Handler(BaseHTTPRequestHandler):
                 raise Fail(404, "not_found")
             if method == "GET" and path.startswith(("/api/catalog/", "/api/catalog-art/")):
                 return self.get_catalog(path)
+            if method == "GET" and path.startswith("/api/casa/"):
+                return self.get_house(path[10:])
+            if method == "GET" and path.startswith("/api/subtitle/"):
+                return self.get_subtitle(path[14:])
+            if method == "GET" and path == "/api/qr":
+                return self.get_qr()
             if method == "GET" and path.startswith("/api/studios"):
                 return self.get_studio(path)
             parts = [p for p in path[5:].split("/") if p]
@@ -1789,6 +1797,43 @@ class Handler(BaseHTTPRequestHandler):
         if data is None:
             raise Fail(502, "catalog_down")
         self.send_bytes(data, "application/json", "max-age=600")
+
+    def get_house(self, what):
+        """The home put together, for a device that only shows it (casa.py)."""
+        acc = self.session()
+        p = self.query()
+        progress, mine = [], []
+        if p.get("profile", "").isdigit():
+            pid = int(p["profile"])
+            self.profile(acc, pid)
+            progress = [progress_json(r) for r in q("SELECT * FROM progress WHERE profile_id=? AND deleted=0 ORDER BY updated DESC LIMIT 500", (pid,))]
+            mine = [list_json(r) for r in q("SELECT * FROM mylist WHERE profile_id=? AND deleted=0 ORDER BY added DESC", (pid,))]
+        kind, ref = p.get("type"), p.get("id") or ""
+        if what == "rows":
+            got = house.rows(p.get("of") or "home", progress, [casa.card({**i, "name": i["title"]}) for i in mine])
+        elif what == "title" and kind in ("movie", "series") and casa.ID.match(ref):
+            got = house.title(kind, ref, progress, {i["id"] for i in mine})
+        elif what == "search":
+            got = {"rows": house.search((p.get("q") or "").strip()[:80])} if (p.get("q") or "").strip() else {"rows": []}
+        else:
+            got = None
+        if got is None:
+            raise Fail(404, "not_found")
+        self.send_bytes(json.dumps(got, ensure_ascii=False).encode(), "application/json", "no-store")
+
+    def get_subtitle(self, name):
+        """One of the subtitles already offered, from here and with a name that says what it is."""
+        data = tela.subtitle(name[:-4]) if name.endswith(".srt") else None
+        if data is None:
+            raise Fail(404, "not_found")
+        self.send_bytes(data, "application/x-subrip; charset=utf-8", "max-age=86400")
+
+    def get_qr(self):
+        try:
+            data = casa.png(casa.qr(self.query().get("text") or ""))
+        except ValueError:
+            raise Fail(400, "too_long")
+        self.send_bytes(data, "image/png", "max-age=3600")
 
     def get_studio(self, path):
         m = re.fullmatch(r"/api/studios(?:/([a-z0-9-]{1,40})(/logo)?)?", path)

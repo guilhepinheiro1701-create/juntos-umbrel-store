@@ -32,7 +32,7 @@ CANNOT = {
     "web": (NO_DTS, re.compile(r"x265|h\.?265|hevc|\be?ac-?3\b|\bdd[p+]?[ .]?[257]\.[01]|\bddp\b|atmos|\bavi\b|xvid|divx|\bwmv\b", re.I)),
     "switch": (re.compile(r"\bav1\b|2160p|\b4k\b|\buhd\b", re.I),),
 }
-FILES = {"web": (".mp4", ".m4v", ".webm", ".mkv", ".mov"), "samsung": (".mkv", ".mp4", ".m4v", ".mov", ".ts", ".m2ts", ".webm"), "roku": (".mkv", ".mp4", ".m4v", ".mov", ".ts")}
+FILES = {"web": (".mp4", ".m4v", ".webm", ".mkv", ".mov"), "samsung": (".mkv", ".mp4", ".m4v", ".mov", ".ts", ".m2ts", ".webm"), "roku": (".mkv", ".mp4", ".m4v", ".mov")}
 
 RUNNERS = 12
 LANES = 4

@@ -4,7 +4,7 @@ name: juntos Contas
 tagline: Accounts, profiles and watch sync for juntos on the phone, TV and PC
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-contas/icon.svg
 category: media
-version: "1.4.0"
+version: "1.5.0"
 port: 8097
 description: >-
   The server behind the juntos phone app. One account per person and up to six
@@ -34,13 +34,12 @@ repo: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
 support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
 gallery: []
 releaseNotes: >-
-  Samsung TVs and browsers: the same screens as the Android TV app, served at
-  /tela on this address. They keep themselves up to date, choose the source by
-  themselves on the server and work from outside the house too, with hotel mode.
+  Roku: the home, titles and search now also come ready made from this server,
+  for devices too simple to put them together. The juntos channel for Roku,
+  installed from the phone app 1.5.0, needs this version.
 
 
-  The catalogue, subtitles and studio pictures a TV asks for are kept here, so
-  rows open at once the second time.
+  Subtitles are also served as plain .srt files, and sign-in codes as pictures.
 dependencies: []
 path: ""
 defaultUsername: ""

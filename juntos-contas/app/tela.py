@@ -193,6 +193,30 @@ class Page:
 
 LANGS = (("pob", "pt-BR", "Português (BR)"), ("por", "pt", "Português"), ("eng", "en", "Inglês"), ("spa", "es", "Espanhol"))
 subs_known = {}
+subs_from = {}
+
+
+def sub_name(url):
+    name = hashlib.sha256(url.encode()).hexdigest()[:24]
+    if len(subs_from) > 5000:
+        subs_from.clear()
+    subs_from[name] = url
+    return name
+
+
+def subtitle(name):
+    """The words of a subtitle offered before, as UTF-8; None for any other name."""
+    url = subs_from.get(name)
+    if not url:
+        return None
+    try:
+        raw = get(url, 2 << 20)
+    except (OSError, ValueError):
+        return None
+    try:
+        return raw.decode("utf-8-sig").encode()
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", "replace").encode()
 
 
 def subtitles(want):
@@ -208,7 +232,7 @@ def subtitles(want):
     out = []
     for code, lang, name in LANGS:
         urls = [s["url"] for s in found if isinstance(s, dict) and s.get("lang") == code and str(s.get("url", "")).startswith("http")][:2]
-        out += [{"url": u, "lang": lang, "name": name if i == 0 else f"{name} {i + 1}"} for i, u in enumerate(urls)]
+        out += [{"url": u, "srt": f"/api/subtitle/{sub_name(u)}.srt", "lang": lang, "name": name if i == 0 else f"{name} {i + 1}"} for i, u in enumerate(urls)]
     if len(subs_known) > 1000:
         subs_known.clear()
     if out:
