@@ -43,12 +43,12 @@
 
   async function signIn(device = 'TV') {
     if (state.token) return state
-    const { code } = await call('POST', '/pair/start', { device })
+    const { code, secret } = await call('POST', '/pair/start', { device })
     const el = overlay(code)
     try {
       for (;;) {
         await new Promise((r) => setTimeout(r, 2500))
-        const poll = await call('GET', '/pair/poll?code=' + code)
+        const poll = await call('GET', `/pair/poll?code=${code}&secret=${secret}`)
         if (poll.status === 'ok') {
           state = { token: poll.token, profile: poll.profiles[0].id, profiles: poll.profiles }
           save(state)

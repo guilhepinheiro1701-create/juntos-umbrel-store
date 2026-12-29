@@ -118,7 +118,7 @@ const MSG = { bad_login: 'E-mail ou senha incorretos', bad_invite: 'Código de c
   bad_url: 'Endereço inválido', bad_key: 'O serviço recusou a chave de API', source_exists: 'Essa fonte já está na lista',
   source_unreachable: 'O Umbrel não conseguiu abrir esse endereço', source_error: 'O serviço respondeu com erro',
   no_streams: 'Esse addon não oferece fontes de vídeo', not_torznab: 'Esse endereço não é um Torznab', too_many_sources: 'Limite de fontes atingido',
-  not_admin: 'Só o administrador pode mudar isso', bad_apk: 'Esse arquivo não é um APK', other_app: 'Esse APK não é do juntos',
+  not_admin: 'Só o administrador pode mudar isso', too_many_tries: 'Muitas tentativas. Espere 10 minutos', first_at_home: 'Crie a primeira conta na rede de casa', bad_apk: 'Esse arquivo não é um APK', other_app: 'Esse APK não é do juntos',
   older_version: 'Já existe uma versão mais nova aqui', too_large: 'Arquivo grande demais' }
 $('swap').onclick = () => { signup = !signup; $('name').hidden = !signup
   $('authTitle').textContent = signup ? 'Criar conta' : 'Entrar'; $('go').textContent = signup ? 'Criar' : 'Entrar'
@@ -142,6 +142,9 @@ function show(d) {
   d.profiles.forEach((p) => { const b = document.createElement('button'); b.className = 'ghost'; b.textContent = p.name
     b.onclick = () => load(p.id); $('profiles').appendChild(b) })
   load(d.profiles[0].id); loadSources()
+  // Opened from the QR on a TV: the code is filled in, letting it in stays a tap.
+  const tv = new URLSearchParams(location.search).get('tv')
+  if (tv) { $('code').value = tv.slice(0, 8); $('pairMsg').textContent = 'Confira o código na tela da TV e toque em Conectar'; $('code').scrollIntoView({ block: 'center' }) }
   if (d.account.admin) { $('addSource').hidden = false; $('appBox').hidden = false; loadApp() }
 }
 async function load(pid) {

@@ -23,6 +23,7 @@ services:
       CONTAS_DATA: /data
       TS_HOST: ts
       TS_PORT: "8090"
+      TUNNEL_SOCK: /tunnel/tailscaled.sock
       PYTHONUNBUFFERED: "1"
     configs:
       - source: contas_py
@@ -35,6 +36,7 @@ services:
         target: /app/icon.svg
     volumes:
       - ${APP_DATA_DIR}/data:/data
+      - ${APP_DATA_DIR}/data/tunnel/run:/tunnel
 
   # TorrServer streams a torrent over HTTP while it downloads. Only the server
   # above reaches its web side (8090 is not published); the phone goes through
@@ -55,6 +57,19 @@ services:
       - "51897:51897/udp"
     # Leaves room for juntos and the other apps.
     cpus: 2
+
+  # A Tailscale of this app's own, for TVs that cannot run one. It sits idle,
+  # signed in to nothing, until the admin turns on "Acesso de fora" in the phone
+  # app; then Tailscale Funnel gives the server above, and nothing else on the
+  # Umbrel, a public https address. The server drives it over the shared socket.
+  # Same image as Umbrel's own Tailscale app.
+  tunnel:
+    image: tailscale/tailscale:v1.106.6@sha256:b6f00ab1c0a8423591e587847c58ac21f64c043fc644a161a7f85791dbd94f45
+    command: ["tailscaled", "--tun=userspace-networking", "--statedir=/var/lib/tailscale", "--socket=/tunnel/tailscaled.sock"]
+    restart: on-failure
+    volumes:
+      - ${APP_DATA_DIR}/data/tunnel/state:/var/lib/tailscale
+      - ${APP_DATA_DIR}/data/tunnel/run:/tunnel
 
 configs:
   contas_py:
@@ -107,7 +122,7 @@ configs:
       TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
       TS_PORT = int(os.environ.get("TS_PORT", "8090"))
       HERE = os.path.dirname(os.path.abspath(__file__))
-      VERSION = "1.2.3"
+      VERSION = "1.3.0"
 
       PAIR_SECONDS = 600
       WATCHED_RATIO = 0.92
@@ -156,6 +171,11 @@ configs:
           CREATE TABLE IF NOT EXISTS pairs (
               code TEXT PRIMARY KEY, device TEXT NOT NULL, created INTEGER NOT NULL,
               token TEXT, account_id INTEGER);
+          CREATE TABLE IF NOT EXISTS tvs (
+              id INTEGER PRIMARY KEY, uid TEXT UNIQUE NOT NULL, name TEXT NOT NULL, account_id INTEGER NOT NULL,
+              token_hash TEXT, until INTEGER NOT NULL DEFAULT 0, locked INTEGER NOT NULL DEFAULT 0,
+              created INTEGER NOT NULL);
+          CREATE INDEX IF NOT EXISTS tvs_token ON tvs(token_hash);
           CREATE TABLE IF NOT EXISTS sources (
               id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, url TEXT NOT NULL,
               apikey TEXT, enabled INTEGER NOT NULL DEFAULT 1, indexers INTEGER NOT NULL DEFAULT 1,
@@ -163,6 +183,15 @@ configs:
           CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
           """
       )
+      for column in ("secret TEXT", "uid TEXT"):
+          try:
+              db.execute("ALTER TABLE pairs ADD COLUMN " + column)
+          except sqlite3.OperationalError:
+              pass  # already there
+      # TVs that signed in before there was a list of them.
+      db.execute("INSERT INTO tvs(uid,name,account_id,token_hash,created) SELECT lower(hex(randomblob(16))), device, account_id, "
+                 "token_hash, created FROM sessions WHERE kind='tv' AND token_hash NOT IN "
+                 "(SELECT token_hash FROM tvs WHERE token_hash IS NOT NULL)")
       db.commit()
 
 
@@ -212,8 +241,49 @@ configs:
       def new_session(account_id, device, kind):
           token = secrets.token_urlsafe(32)
           t = now_ms()
-          q("INSERT INTO sessions VALUES(?,?,?,?,?,?)", (token_hash(token), account_id, device[:60], kind, t, t))
+          q("INSERT INTO sessions(token_hash,account_id,device,kind,created,seen) VALUES(?,?,?,?,?,?)", (token_hash(token), account_id, device[:60], kind, t, t))
           return token
+
+
+      def tv_locked(tv, t=None):
+          return bool(tv["locked"] or (tv["until"] and (t or now_ms()) >= tv["until"]))
+
+
+      class Attempts:
+          """
+          Wrong guesses, counted per caller and per account: this server may be on the
+          internet. Only the sign-in is held back; whoever is already in stays in.
+          """
+          WINDOW = 600
+
+          def __init__(self):
+              self.lock = threading.Lock()
+              self.wrong = {}
+
+          def recent(self, key):
+              limit = time.monotonic() - self.WINDOW
+              kept = [t for t in self.wrong.get(key, ()) if t > limit]
+              if kept:
+                  self.wrong[key] = kept
+              else:
+                  self.wrong.pop(key, None)
+              return kept
+
+          def check(self, **limits):
+              with self.lock:
+                  if any(len(self.recent(key)) >= most for key, most in limits.items()):
+                      raise Fail(429, "too_many_tries")
+
+          def count(self, *keys):
+              with self.lock:
+                  if len(self.wrong) > 5000:
+                      for key in list(self.wrong):
+                          self.recent(key)
+                  for key in keys:
+                      self.wrong.setdefault(key, []).append(time.monotonic())
+
+
+      attempts = Attempts()
 
 
       def account_json(acc):
@@ -793,9 +863,150 @@ configs:
               return None
 
 
+      class Unavailable(Exception):
+          pass
+
+
+      class UnixHTTP(http.client.HTTPConnection):
+          def __init__(self, path, timeout):
+              super().__init__("local-tailscaled.sock", timeout=timeout)
+              self.path = path
+
+          def connect(self):
+              self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+              self.sock.settimeout(self.timeout)
+              self.sock.connect(self.path)
+
+
+      class Outside:
+          """
+          The way in from the internet, for TVs that cannot run Tailscale: a Tailscale
+          of this app's own (the "tunnel" service), with Funnel open to this server and
+          to nothing else on the Umbrel. The admin turns it on from the phone; this
+          talks to it over its socket, the way Tailscale's own command does.
+          """
+          PORT = "443"
+
+          def __init__(self, path):
+              self.path = path
+              self.warmed = None
+              self.lock = threading.Lock()
+
+          def ask(self, method, path, body=None, timeout=8):
+              conn = UnixHTTP(self.path, timeout)
+              try:
+                  conn.request(method, "/localapi/v0/" + path, json.dumps(body) if body is not None else None)
+                  res = conn.getresponse()
+                  data = res.read()
+              except (OSError, http.client.HTTPException) as exc:
+                  raise Unavailable(str(exc))
+              finally:
+                  conn.close()
+              if res.status >= 300:
+                  raise Unavailable(f"{path}: {res.status} {data[:200]!r}")
+              try:
+                  return json.loads(data) if data else {}
+              except ValueError:
+                  return {}
+
+          @property
+          def wanted(self):
+              return setting("outside") == "on"
+
+          def status(self):
+              return self.ask("GET", "status?peers=false")
+
+          def turn(self, on):
+              with self.lock:
+                  set_setting("outside", "on" if on else "off")
+                  if not on:
+                      self.ask("POST", "serve-config", {})
+                      self.ask("PATCH", "prefs", {"WantRunning": False, "WantRunningSet": True})
+                      return
+                  if self.status().get("BackendState") in ("NeedsLogin", "NoState"):
+                      prefs = {"ControlURL": TUNNEL_CONTROL, "Hostname": "juntos", "WantRunning": True, "CorpDNS": False, "RouteAll": False}
+                      self.ask("POST", "start", {"UpdatePrefs": prefs})
+                      self.ask("POST", "login-interactive")
+                  else:
+                      self.ask("PATCH", "prefs", {"WantRunning": True, "WantRunningSet": True})
+
+          def state(self):
+              """Where turning it on stands: off, login, approve, enable, wait or on, with the page to open next."""
+              if not self.wanted:
+                  return {"state": "off"}
+              with self.lock:
+                  try:
+                      st = self.status()
+                      return self.step(st)
+                  except Unavailable as exc:
+                      log(f"acesso de fora: {exc}")
+                      return {"state": "unavailable"}
+
+          def step(self, st):
+              backend = st.get("BackendState")
+              if backend == "NeedsLogin":
+                  if not st.get("AuthURL"):
+                      self.ask("POST", "login-interactive")
+                      st = self.status()
+                  return {"state": "login", "url": st.get("AuthURL") or None}
+              if backend == "NeedsMachineAuth":
+                  return {"state": "approve", "url": "https://login.tailscale.com/admin/machines"}
+              me = st.get("Self") or {}
+              host = (me.get("DNSName") or "").rstrip(".")
+              if backend not in ("Running", "Starting") or not host:
+                  return {"state": "wait"}
+              caps = me.get("CapMap") or {}
+              if "https" not in caps or not ("funnel" in caps or "https://tailscale.com/cap/funnel" in caps):
+                  answer = self.ask("POST", "query-feature?feature=funnel")
+                  if not answer.get("Complete"):
+                      return {"state": "enable", "url": answer.get("URL") or "https://login.tailscale.com/admin/dns"}
+                  return {"state": "wait"}
+              address = f"{host}:{self.PORT}"
+              want = {"TCP": {self.PORT: {"HTTPS": True}}, "Web": {address: {"Handlers": {"/": {"Proxy": TUNNEL_TARGET}}}},
+                      "AllowFunnel": {address: True}}
+              if self.ask("GET", "serve-config") != want:
+                  self.ask("POST", "serve-config", want)
+                  log(f"acesso de fora ligado: {host}")
+              if self.warmed != host:
+                  # The first visitor would otherwise wait for the certificate.
+                  self.warmed = host
+                  threading.Thread(target=self.warm, args=(host,), daemon=True).start()
+              set_setting("outside_url", "https://" + host)
+              out = {"state": "on", "url": "https://" + host}
+              if me.get("KeyExpiry"):
+                  out["expires"] = me["KeyExpiry"]
+              return out
+
+          def settle(self):
+              """After a restart: whatever was turned off while Tailscale did not answer is closed for good."""
+              for _ in range(60):
+                  try:
+                      if self.wanted:
+                          return self.state()
+                      if self.status().get("BackendState") != "NeedsLogin":
+                          self.turn(False)
+                      return None
+                  except Unavailable:
+                      time.sleep(5)
+
+          def warm(self, host):
+              try:
+                  self.ask("GET", f"cert/{host}?type=crt", timeout=120)
+              except Unavailable as exc:
+                  # Not asked again: Tailscale gets it by itself at the first visit.
+                  log(f"certificado: {exc}")
+
+
+      outside = Outside(os.environ.get("TUNNEL_SOCK", "/tunnel/tailscaled.sock"))
+      TUNNEL_TARGET = os.environ.get("TUNNEL_TARGET", "http://juntos-contas_server_1:8097")
+      TUNNEL_CONTROL = os.environ.get("TUNNEL_CONTROL", "https://controlplane.tailscale.com")
+
+
       class Handler(BaseHTTPRequestHandler):
           server_version = "juntos-contas/" + VERSION
           protocol_version = "HTTP/1.1"
+          # A caller that opens a connection and says nothing does not get to keep it.
+          timeout = 75
 
           def log_message(self, fmt, *args):
               pass
@@ -804,6 +1015,9 @@ configs:
           def send_json(self, status, payload):
               data = json.dumps(payload, ensure_ascii=False).encode()
               self.send_response(status)
+              if self.unread:
+                  # Refused before its body was read: what is left of it must not be taken for the next request.
+                  self.send_header("Connection", "close")
               self.send_header("Content-Type", "application/json; charset=utf-8")
               self.send_header("Content-Length", str(len(data)))
               self.cors()
@@ -822,6 +1036,7 @@ configs:
               length = int(self.headers.get("Content-Length") or 0)
               if length > (limit or MAX_BODY):
                   raise Fail(413, "too_large")
+              self.unread = False
               if length == 0:
                   return {}
               try:
@@ -843,13 +1058,35 @@ configs:
               token = self.token()
               if not token:
                   raise Fail(401, "no_session")
-              row = q("SELECT s.token_hash, s.device, a.* FROM sessions s JOIN accounts a ON a.id=s.account_id "
+              row = q("SELECT s.token_hash, s.device, s.kind, t.id AS tv, t.until, t.locked, t.name AS tv_name, a.* "
+                      "FROM sessions s JOIN accounts a ON a.id=s.account_id LEFT JOIN tvs t ON t.token_hash=s.token_hash "
                       "WHERE s.token_hash=?", (token_hash(token),), one=True)
               if row is None:
                   raise Fail(401, "no_session")
               t = now_ms()
+              if row["tv"] and tv_locked(row, t):
+                  # Kept, so that a new date is not enough: it takes the admin at the TV's code.
+                  if not row["locked"]:
+                      q("UPDATE tvs SET locked=1 WHERE id=?", (row["tv"],))
+                      log(f"TV bloqueada pela data: {row['tv']}")
+                  raise Fail(403, "locked")
               q("UPDATE sessions SET seen=? WHERE token_hash=?", (t, row["token_hash"]))
               return row
+
+          def person(self):
+              """A signed-in phone or browser. A TV stands in a room others use: it watches, it does not manage."""
+              acc = self.session()
+              if acc["kind"] == "tv":
+                  raise Fail(403, "not_on_tv")
+              return acc
+
+          def caller(self):
+              """Who is asking, as the nearest proxy saw it (Tailscale writes this header itself)."""
+              ahead = self.headers.get("X-Forwarded-For", "").split(",")[-1].strip()
+              return "from:" + (ahead or self.client_address[0])
+
+          def from_internet(self):
+              return self.headers.get("Tailscale-Funnel-Request") is not None
 
           def profile(self, acc, pid):
               p = q("SELECT * FROM profiles WHERE id=? AND account_id=?", (pid, acc["id"]), one=True)
@@ -883,6 +1120,7 @@ configs:
 
           def route(self, method):
               path = urllib.parse.urlsplit(self.path).path
+              self.unread = self.headers.get("Content-Length", "0") != "0" or "Transfer-Encoding" in self.headers
               try:
                   if path.startswith("/ts/"):
                       return self.torrserver(method)
@@ -952,8 +1190,14 @@ configs:
                   ("PUT", "tmdb"): self.put_tmdb,
                   ("POST", "pair/start"): self.pair_start,
                   ("GET", "pair/poll"): self.pair_poll,
+                  ("GET", "pair/info"): self.pair_info,
                   ("POST", "pair/approve"): self.pair_approve,
+                  ("GET", "tvs"): self.get_tvs,
+                  ("PATCH", "tvs/#"): self.edit_tv,
+                  ("DELETE", "tvs/#"): self.delete_tv,
                   ("POST", "admin/invite"): self.rotate_invite,
+                  ("GET", "outside"): self.get_outside,
+                  ("PUT", "outside"): self.put_outside,
                   ("GET", "sources"): self.get_sources,
                   ("POST", "sources"): self.add_source,
                   ("PATCH", "sources/#"): self.edit_source,
@@ -993,9 +1237,14 @@ configs:
               if len(password) < 6:
                   raise Fail(400, "short_password")
               first = q("SELECT COUNT(*) AS n FROM accounts", one=True)["n"] == 0
+              who = self.caller()
+              attempts.check(**{who: 10})
+              if first and self.from_internet():
+                  raise Fail(403, "first_at_home")
               if not first:
                   code = (text(b, "invite", 40, required=False) or "").upper().replace("-", "")
-                  if not hmac.compare_digest(code, invite_code()):
+                  if not hmac.compare_digest(code.encode(), invite_code().encode()):
+                      attempts.count(who)
                       raise Fail(403, "bad_invite")
               if q("SELECT id FROM accounts WHERE email=?", (email,), one=True):
                   raise Fail(409, "email_taken")
@@ -1014,11 +1263,16 @@ configs:
               email = text(b, "email", 254).lower()
               password = text(b, "password", 200)
               device = text(b, "device", 60, required=False) or "Dispositivo"
+              who, whom = self.caller(), "to:" + email
+              attempts.check(**{who: 10, whom: 40})
               acc = q("SELECT * FROM accounts WHERE email=?", (email,), one=True)
-              if acc is None or not hmac.compare_digest(hash_password(password, acc["salt"]), acc["hash"]):
+              # The work is done for an unknown e-mail too: the time taken tells nobody who has an account.
+              digest = hash_password(password, acc["salt"] if acc else b"juntos-no-account")
+              if acc is None or not hmac.compare_digest(digest, acc["hash"]):
+                  attempts.count(who, whom)
                   time.sleep(0.6)
                   raise Fail(401, "bad_login")
-              token = new_session(acc["id"], device, text(b, "kind", 12, required=False) or "phone")
+              token = new_session(acc["id"], device, "phone")
               self.send_json(200, {"token": token, **self.me_payload(acc)})
 
           def logout(self):
@@ -1026,10 +1280,16 @@ configs:
               q("DELETE FROM sessions WHERE token_hash=?", (token_hash(token),))
               self.send_json(200, {"ok": True})
 
-          def me_payload(self, acc):
+          def me_payload(self, acc, tv=None):
               profiles = [profile_json(p) for p in q("SELECT * FROM profiles WHERE account_id=? ORDER BY id", (acc["id"],))]
               out = {"account": account_json(acc), "profiles": profiles, "tmdb": setting("tmdb_key", "")}
-              if acc["admin"]:
+              if tv is None and "kind" in acc.keys() and acc["kind"] == "tv":
+                  tv = q("SELECT * FROM tvs WHERE id=?", (acc["tv"],), one=True)
+              if tv is not None:
+                  # A TV in somebody else's room is told who is watching, and nothing to act with.
+                  out["account"].update(email="", admin=False)
+                  out["tv"] = {"name": tv["name"], "until": tv["until"], "now": now_ms()}
+              elif acc["admin"]:
                   out["invite"] = invite_code()
               return out
 
@@ -1043,9 +1303,7 @@ configs:
               self.send_json(200, {"sessions": [dict(r) for r in rows]})
 
           def rotate_invite(self):
-              acc = self.session()
-              if not acc["admin"]:
-                  raise Fail(403, "not_admin")
+              self.admin()
               q("DELETE FROM settings WHERE key='invite'")
               self.send_json(200, {"invite": invite_code()})
 
@@ -1105,7 +1363,7 @@ configs:
               self.send_json(200, self.me_payload(acc))
 
           def delete_profile(self, pid):
-              acc = self.session()
+              acc = self.person()
               self.profile(acc, pid)
               if q("SELECT COUNT(*) AS n FROM profiles WHERE account_id=?", (acc["id"],), one=True)["n"] <= 1:
                   raise Fail(409, "last_profile")
@@ -1276,46 +1534,152 @@ configs:
               set_setting("tmdb_key", key)
               self.send_json(200, {"ok": True})
 
-          # TV login, like "enter this code on your phone": the TV shows a code, the
-          # phone (already signed in) approves it, the TV's next poll gets a token.
+          # TV login, like "enter this code on your phone": the TV shows a code (and the
+          # same code as a QR), a signed-in phone approves it, and the TV's next poll
+          # gets a token. The code is on a screen anyone can see, so collecting the
+          # token also takes the secret only that TV was given.
           def pair_start(self):
               b = self.body()
+              device = text(b, "device", 60, required=False) or "TV"
+              uid = text(b, "uid", 64, required=False)
+              who = "pair:" + self.caller()
+              attempts.check(**{who: 60})
+              attempts.count(who)
               q("DELETE FROM pairs WHERE created<?", (now_ms() - PAIR_SECONDS * 1000,))
+              if q("SELECT COUNT(*) AS n FROM pairs", one=True)["n"] >= 500:
+                  raise Fail(429, "too_many_tries")
               code = "".join(secrets.choice("BCDFGHJKLMNPQRSTVWXZ") for _ in range(6))
-              q("INSERT INTO pairs(code,device,created) VALUES(?,?,?)",
-                (code, text(b, "device", 60, required=False) or "TV", now_ms()))
-              self.send_json(201, {"code": code, "expiresIn": PAIR_SECONDS})
+              secret = secrets.token_urlsafe(24)
+              q("INSERT INTO pairs(code,device,created,secret,uid) VALUES(?,?,?,?,?)", (code, device, now_ms(), token_hash(secret), uid))
+              tv = q("SELECT * FROM tvs WHERE uid=?", (uid,), one=True) if uid else None
+              self.send_json(201, {"code": code, "secret": secret, "expiresIn": PAIR_SECONDS, "locked": bool(tv and tv_locked(tv))})
+
+          def pair_row(self, code):
+              code = code.upper().replace(" ", "").replace("-", "")
+              row = q("SELECT * FROM pairs WHERE code=?", (code,), one=True)
+              return row if row is not None and now_ms() - row["created"] <= PAIR_SECONDS * 1000 else None
 
           def pair_poll(self):
-              query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-              code = (query.get("code") or [""])[0].upper()
-              row = q("SELECT * FROM pairs WHERE code=?", (code,), one=True)
-              if row is None or now_ms() - row["created"] > PAIR_SECONDS * 1000:
+              query = self.query()
+              row = self.pair_row(query.get("code", ""))
+              if row is None or not hmac.compare_digest(token_hash(query.get("secret", "")), row["secret"] or ""):
                   raise Fail(404, "expired")
               if not row["token"]:
                   self.send_json(200, {"status": "waiting"})
                   return
-              q("DELETE FROM pairs WHERE code=?", (code,))
+              q("DELETE FROM pairs WHERE code=?", (row["code"],))
               acc = q("SELECT * FROM accounts WHERE id=?", (row["account_id"],), one=True)
-              self.send_json(200, {"status": "ok", "token": row["token"], **self.me_payload(acc)})
+              tv = q("SELECT * FROM tvs WHERE token_hash=?", (token_hash(row["token"]),), one=True)
+              if acc is None or tv is None:
+                  raise Fail(404, "expired")
+              self.send_json(200, {"status": "ok", "token": row["token"], **self.me_payload(acc, tv)})
+
+          def pair_waiting(self, acc, code):
+              """The TV behind a code, for the person about to let it in."""
+              who = f"code:{acc['id']}"
+              attempts.check(**{who: 20})
+              row = self.pair_row(code)
+              if row is None or row["token"]:
+                  attempts.count(who)
+                  raise Fail(404, "bad_code")
+              return row, q("SELECT * FROM tvs WHERE uid=?", (row["uid"],), one=True) if row["uid"] else None
+
+          def pair_info(self):
+              acc = self.person()
+              row, tv = self.pair_waiting(acc, self.query().get("code", ""))
+              self.send_json(200, {"device": tv["name"] if tv else row["device"], "locked": bool(tv and tv_locked(tv))})
+
+          def until(self, b):
+              """The moment a TV closes by itself; 0 for one that stays."""
+              value = b.get("until") or 0
+              if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 <= value < MAX_TIME:
+                  raise Fail(400, "bad_until")
+              if value and value <= now_ms():
+                  raise Fail(400, "past_until")
+              return int(value)
 
           def pair_approve(self):
-              acc = self.session()
+              acc = self.person()
               b = self.body()
-              code = text(b, "code", 12).upper().replace(" ", "").replace("-", "")
-              row = q("SELECT * FROM pairs WHERE code=?", (code,), one=True)
-              if row is None or now_ms() - row["created"] > PAIR_SECONDS * 1000 or row["token"]:
-                  raise Fail(404, "bad_code")
+              row, tv = self.pair_waiting(acc, text(b, "code", 12))
+              until = self.until(b)
+              if not acc["admin"] and (until or (tv and (tv["until"] or tv["locked"]))):
+                  raise Fail(403, "not_admin")
+              name = text(b, "name", 60, required=False) or (tv["name"] if tv else row["device"])
+              if tv and tv["token_hash"]:
+                  q("DELETE FROM sessions WHERE token_hash=?", (tv["token_hash"],))
               token = new_session(acc["id"], row["device"], "tv")
-              q("UPDATE pairs SET token=?, account_id=? WHERE code=?", (token, acc["id"], code))
-              self.send_json(200, {"ok": True, "device": row["device"]})
+              q("INSERT INTO tvs(uid,name,account_id,token_hash,until,created) VALUES(?,?,?,?,?,?) ON CONFLICT(uid) DO UPDATE SET "
+                "name=excluded.name, account_id=excluded.account_id, token_hash=excluded.token_hash, until=excluded.until, locked=0",
+                (row["uid"] or secrets.token_hex(16), name, acc["id"], token_hash(token), until, now_ms()))
+              q("UPDATE pairs SET token=?, account_id=? WHERE code=?", (token, acc["id"], row["code"]))
+              self.send_json(200, {"ok": True, "device": name})
+
+          # ---------- the TVs, from the phone ----------
+          def tvs_payload(self, acc):
+              rows = q("SELECT t.*, s.seen, a.name AS owner FROM tvs t JOIN accounts a ON a.id=t.account_id "
+                       "LEFT JOIN sessions s ON s.token_hash=t.token_hash WHERE t.account_id=? OR ? ORDER BY t.created DESC",
+                       (acc["id"], acc["admin"]))
+              return {"now": now_ms(), "tvs": [
+                  {"id": r["id"], "name": r["name"], "until": r["until"], "locked": tv_locked(r), "seen": r["seen"] or 0,
+                   "owner": None if r["account_id"] == acc["id"] else r["owner"]} for r in rows]}
+
+          def get_tvs(self):
+              self.send_json(200, self.tvs_payload(self.person()))
+
+          def tv(self, acc, tid):
+              tv = q("SELECT * FROM tvs WHERE id=? AND (account_id=? OR ?)", (tid, acc["id"], acc["admin"]), one=True)
+              if tv is None:
+                  raise Fail(404, "no_tv")
+              return tv
+
+          def edit_tv(self, tid):
+              acc = self.person()
+              tv = self.tv(acc, tid)
+              b = self.body()
+              name = text(b, "name", 60, required=False) or tv["name"]
+              if ("until" in b or b.get("lock")) and not acc["admin"]:
+                  raise Fail(403, "not_admin")
+              if "until" in b and tv_locked(tv):
+                  raise Fail(409, "locked")
+              until = self.until(b) if "until" in b else tv["until"]
+              q("UPDATE tvs SET name=?, until=?, locked=? WHERE id=?", (name, until, 1 if b.get("lock") or tv["locked"] else 0, tid))
+              self.send_json(200, self.tvs_payload(acc))
+
+          def delete_tv(self, tid):
+              acc = self.person()
+              tv = self.tv(acc, tid)
+              if (tv["until"] or tv["locked"]) and not acc["admin"]:
+                  raise Fail(403, "not_admin")
+              q("DELETE FROM sessions WHERE token_hash=?", (tv["token_hash"],))
+              q("DELETE FROM tvs WHERE id=?", (tid,))
+              self.send_json(200, self.tvs_payload(acc))
+
+          def get_outside(self):
+              acc = self.person()
+              if acc["admin"]:
+                  return self.send_json(200, outside.state())
+              url = setting("outside_url") if outside.wanted else None
+              self.send_json(200, {"state": "on", "url": url} if url else {"state": "off"})
+
+          def put_outside(self):
+              self.admin()
+              on = self.body().get("on")
+              if not isinstance(on, bool):
+                  raise Fail(400, "bad_on")
+              try:
+                  outside.turn(on)
+              except Unavailable as exc:
+                  log(f"acesso de fora: {exc}")
+                  raise Fail(503, "tunnel_down")
+              self.send_json(200, outside.state())
 
           # ---------- source hub ----------
           def query(self):
               return {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
 
           def admin(self):
-              acc = self.session()
+              acc = self.person()
               if not acc["admin"]:
                   raise Fail(403, "not_admin")
               return acc
@@ -1333,7 +1697,7 @@ configs:
               return {"sources": out, "addon": f"/addon/{addon_key()}/manifest.json"}
 
           def get_sources(self):
-              self.send_json(200, self.sources_payload(self.session()))
+              self.send_json(200, self.sources_payload(self.person()))
 
           def add_source(self):
               acc = self.admin()
@@ -1541,14 +1905,21 @@ configs:
               if method == "HEAD":
                   conn.close()
                   return
+              # A paused player takes nothing for as long as it likes.
+              self.connection.settimeout(None)
               # No Nagle: the first bytes of a seek go out at once.
               try:
                   self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
               except OSError:
                   pass
               sent = 0
+              checked = time.monotonic()
               try:
                   while True:
+                      # A film is one long answer: a TV closed in the middle of it stops there.
+                      if time.monotonic() - checked > 10:
+                          checked = time.monotonic()
+                          self.session()
                       # read1, not read: read(n) waits until n bytes arrived, which on a
                       # slow swarm held the first frame back for seconds. read1 forwards
                       # whatever TorrServer has, as soon as it has it.
@@ -1562,7 +1933,7 @@ configs:
                       sent += len(chunk)
                   if chunked:
                       self.wfile.write(b"0\r\n\r\n")
-              except (OSError, http.client.HTTPException):
+              except (OSError, http.client.HTTPException, Fail):
                   self.close_connection = True
               finally:
                   # TorrServer stopped short of what it promised: hang up, so the player
@@ -1622,6 +1993,7 @@ configs:
           invite_code()
           seed_sources()
           threading.Thread(target=tune_torrserver, daemon=True).start()
+          threading.Thread(target=outside.settle, daemon=True).start()
           log(f"juntos Contas {VERSION} na porta {PORT}, TorrServer em {TS_HOST}:{TS_PORT}")
           Server(("0.0.0.0", PORT), Handler).serve_forever()
 
@@ -1750,7 +2122,7 @@ configs:
         bad_url: 'Endereço inválido', bad_key: 'O serviço recusou a chave de API', source_exists: 'Essa fonte já está na lista',
         source_unreachable: 'O Umbrel não conseguiu abrir esse endereço', source_error: 'O serviço respondeu com erro',
         no_streams: 'Esse addon não oferece fontes de vídeo', not_torznab: 'Esse endereço não é um Torznab', too_many_sources: 'Limite de fontes atingido',
-        not_admin: 'Só o administrador pode mudar isso', bad_apk: 'Esse arquivo não é um APK', other_app: 'Esse APK não é do juntos',
+        not_admin: 'Só o administrador pode mudar isso', too_many_tries: 'Muitas tentativas. Espere 10 minutos', first_at_home: 'Crie a primeira conta na rede de casa', bad_apk: 'Esse arquivo não é um APK', other_app: 'Esse APK não é do juntos',
         older_version: 'Já existe uma versão mais nova aqui', too_large: 'Arquivo grande demais' }
       $$('swap').onclick = () => { signup = !signup; $$('name').hidden = !signup
         $$('authTitle').textContent = signup ? 'Criar conta' : 'Entrar'; $$('go').textContent = signup ? 'Criar' : 'Entrar'
@@ -1774,6 +2146,9 @@ configs:
         d.profiles.forEach((p) => { const b = document.createElement('button'); b.className = 'ghost'; b.textContent = p.name
           b.onclick = () => load(p.id); $$('profiles').appendChild(b) })
         load(d.profiles[0].id); loadSources()
+        // Opened from the QR on a TV: the code is filled in, letting it in stays a tap.
+        const tv = new URLSearchParams(location.search).get('tv')
+        if (tv) { $$('code').value = tv.slice(0, 8); $$('pairMsg').textContent = 'Confira o código na tela da TV e toque em Conectar'; $$('code').scrollIntoView({ block: 'center' }) }
         if (d.account.admin) { $$('addSource').hidden = false; $$('appBox').hidden = false; loadApp() }
       }
       async function load(pid) {
@@ -1890,12 +2265,12 @@ configs:
 
         async function signIn(device = 'TV') {
           if (state.token) return state
-          const { code } = await call('POST', '/pair/start', { device })
+          const { code, secret } = await call('POST', '/pair/start', { device })
           const el = overlay(code)
           try {
             for (;;) {
               await new Promise((r) => setTimeout(r, 2500))
-              const poll = await call('GET', '/pair/poll?code=' + code)
+              const poll = await call('GET', `/pair/poll?code=$${code}&secret=$${secret}`)
               if (poll.status === 'ok') {
                 state = { token: poll.token, profile: poll.profiles[0].id, profiles: poll.profiles }
                 save(state)

@@ -35,6 +35,7 @@ services:
       CONTAS_DATA: /data
       TS_HOST: ts
       TS_PORT: "8090"
+      TUNNEL_SOCK: /tunnel/tailscaled.sock
       PYTHONUNBUFFERED: "1"
     configs:
 """
@@ -59,6 +60,19 @@ TAIL = """\
       - "51897:51897/udp"
     # Leaves room for juntos and the other apps.
     cpus: 2
+
+  # A Tailscale of this app's own, for TVs that cannot run one. It sits idle,
+  # signed in to nothing, until the admin turns on "Acesso de fora" in the phone
+  # app; then Tailscale Funnel gives the server above, and nothing else on the
+  # Umbrel, a public https address. The server drives it over the shared socket.
+  # Same image as Umbrel's own Tailscale app.
+  tunnel:
+    image: tailscale/tailscale:v1.106.6@sha256:b6f00ab1c0a8423591e587847c58ac21f64c043fc644a161a7f85791dbd94f45
+    command: ["tailscaled", "--tun=userspace-networking", "--statedir=/var/lib/tailscale", "--socket=/tunnel/tailscaled.sock"]
+    restart: on-failure
+    volumes:
+      - ${APP_DATA_DIR}/data/tunnel/state:/var/lib/tailscale
+      - ${APP_DATA_DIR}/data/tunnel/run:/tunnel
 """
 
 
@@ -66,7 +80,7 @@ def main():
     out = HEAD
     for name, file in FILES.items():
         out += f"      - source: {name}\n        target: /app/{file}\n"
-    out += "    volumes:\n      - ${APP_DATA_DIR}/data:/data\n\n" + TAIL + "\nconfigs:\n"
+    out += "    volumes:\n      - ${APP_DATA_DIR}/data:/data\n      - ${APP_DATA_DIR}/data/tunnel/run:/tunnel\n\n" + TAIL + "\nconfigs:\n"
     for name, file in FILES.items():
         text = (HERE / "app" / file).read_text(encoding="utf-8")
         if not text.endswith("\n") or text.endswith("\n\n"):

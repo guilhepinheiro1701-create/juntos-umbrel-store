@@ -4,7 +4,7 @@ name: juntos Contas
 tagline: Accounts, profiles and watch sync for juntos on the phone, TV and PC
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-contas/icon.svg
 category: media
-version: "1.2.3"
+version: "1.3.0"
 port: 8097
 description: >-
   The server behind the juntos phone app. One account per person and up to six
@@ -34,29 +34,20 @@ repo: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
 support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
 gallery: []
 releaseNotes: >-
-  TorrServer now listens for other peers on port 51897, so sources whose own
-  router is closed can reach this Umbrel too. To let them in from the internet,
-  forward port 51897 (TCP and UDP) on your router to the Umbrel. Only BitTorrent
-  answers there; the TorrServer page stays private.
+  TVs: a TV shows a code, a phone reads it and the account is there. The phone
+  lists the TVs, renames and removes them.
 
 
-  When the player jumps to another point, or leaves, TorrServer is told at once:
-  the read left behind no longer holds up the new one, and a source nobody chose
-  stops downloading.
+  Hotel mode: the admin sets the day and time a TV closes. From then on it is
+  refused and forgets the account, and only a code approved by the admin opens
+  it again.
 
 
-  When TorrServer cuts a video short, the phone is told at once and goes on from
-  the same point, instead of waiting on a connection that would send nothing more.
-
-
-  Fixes progress sent by the phone app being refused, so what was paused on the
-  phone now shows up on the TV and the PC.
-
-
-  Named lists: each profile can make its own lists on the phone app, and they
-  are kept here and shared between its phones. The house's own TMDB key can be
-  stored here too, for faster search in Portuguese. Sources now pass on the
-  trackers they name, so a video finds its peers sooner.
+  Outside access: the admin can turn on an https address for TVs that have no
+  Tailscale of their own, from the phone app. It uses Tailscale Funnel, is off
+  until asked for, and makes the sign-in page reachable from the internet. Wrong
+  passwords and codes are now limited, and the first account can only be made at
+  home.
 dependencies: []
 path: ""
 defaultUsername: ""
