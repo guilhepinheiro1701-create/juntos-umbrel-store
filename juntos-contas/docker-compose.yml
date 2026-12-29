@@ -36,6 +36,10 @@ services:
         target: /app/casa.py
       - source: quadros_py
         target: /app/quadros.py
+      - source: tmdb_py
+        target: /app/tmdb.py
+      - source: via_py
+        target: /app/via.py
       - source: page_html
         target: /app/page.html
       - source: sdk_js
@@ -151,14 +155,16 @@ configs:
       import casa
       import quadros
       import tela
+      import tmdb
       import tocar
+      import via
 
       PORT = int(os.environ.get("CONTAS_PORT", "8097"))
       DATA = os.environ.get("CONTAS_DATA", "/data")
       TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
       TS_PORT = int(os.environ.get("TS_PORT", "8090"))
       HERE = os.path.dirname(os.path.abspath(__file__))
-      VERSION = "1.6.0"
+      VERSION = "1.7.0"
 
       PAIR_SECONDS = 600
       WATCHED_RATIO = 0.92
@@ -256,6 +262,12 @@ configs:
 
       def set_setting(key, value):
           q("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+
+
+      def via_secret():
+          if not setting("via_secret"):
+              q("INSERT OR IGNORE INTO settings(key,value) VALUES('via_secret',?)", (secrets.token_hex(24),))
+          return setting("via_secret")
 
 
       def invite_code():
@@ -1059,7 +1071,9 @@ configs:
       TUNNEL_CONTROL = os.environ.get("TUNNEL_CONTROL", "https://controlplane.tailscale.com")
 
 
-      catalog = tela.Catalog(os.path.join(DATA, "catalogo"))
+      own_tmdb = tmdb.Tmdb(lambda: setting("tmdb_key", "") or "", os.path.join(DATA, "catalogo"))
+      catalog = tela.Catalog(os.path.join(DATA, "catalogo"), own_tmdb.answer)
+      pictures = via.Pictures(os.path.join(DATA, "capas"))
       page = tela.Page(os.path.join(DATA, "tela"), os.environ.get("TELA_DIR"))
       house = casa.House(catalog, page)
       torrents = tocar.Torrents(TS_HOST, TS_PORT)
@@ -1216,6 +1230,8 @@ configs:
                       return self.get_subtitle(path[14:])
                   if method == "GET" and path.startswith("/api/frames/"):
                       return self.get_frame(path)
+                  if method == "GET" and path.startswith("/api/channel/"):
+                      return self.get_channel(path[13:])
                   if method == "GET" and path == "/api/qr":
                       return self.get_qr()
                   if method == "GET" and path.startswith("/api/studios"):
@@ -1295,6 +1311,9 @@ configs:
                   ("GET", "app"): self.get_app,
                   ("PUT", "app"): self.put_app,
                   ("GET", "app/apk"): self.get_apk,
+                  ("GET", "pic"): self.get_pic,
+                  ("GET", "via"): self.get_via,
+                  ("HEAD", "via"): self.get_via,
               }
               handler = routes.get(key)
               if handler is None:
@@ -1615,13 +1634,19 @@ configs:
               self.send_json(200, {"ok": True})
 
           def put_tmdb(self):
-              """The house's TMDB key: every signed-in phone gets it and searches TMDB itself."""
+              """The house's TMDB key: from here on the catalogue of every device is asked with it."""
               self.admin()
               key = text(self.body(), "key", 400, required=False) or ""
               if key and not re.fullmatch(r"[A-Za-z0-9._-]{20,400}", key):
                   raise Fail(400, "bad_key")
+              try:
+                  if key and not own_tmdb.works(key):
+                      raise Fail(400, "bad_key")
+                  reached = True
+              except (OSError, ValueError):
+                  reached = False    # kept all the same: the phone has just tried it
               set_setting("tmdb_key", key)
-              self.send_json(200, {"ok": True})
+              self.send_json(200, {"ok": True, "house": True, "reached": reached})
 
           # TV login, like "enter this code on your phone": the TV shows a code (and the
           # same code as a QR), a signed-in phone approves it, and the TV's next poll
@@ -1862,7 +1887,48 @@ configs:
               failed = tuple(k for k in (p.get("avoid") or "").split(",") if k)[:20]
               run = plays.get(None, hub_run, want, p.get("dubbed") == "1", quality, (p.get("device") or "")[:20], failed, at,
                               {"1": 1, "2": 2}.get(p.get("light"), 0))
-              self.send_json(200, run.answer(wait, p.get("seen")))
+              got = run.answer(wait, p.get("seen"))
+              if str(got.get("url") or "").startswith("http"):
+                  got["via"] = via.sealed(got["url"], via_secret())
+              self.send_json(200, got)
+
+          # ---------- for a device that cannot get out by itself (via.py) ----------
+          def get_pic(self):
+              self.session()
+              url = self.query().get("u") or ""
+              if not via.allowed(url):
+                  raise Fail(400, "bad_picture")
+              got = pictures.get(url)
+              if got is None:
+                  raise Fail(502, "no_picture")
+              self.send_bytes(*got, "private, max-age=604800")
+
+          def pass_on(self, got):
+              got.getheader = got.headers.get
+              with got:
+                  self.relay(self.command, got, got)
+
+          def get_via(self):
+              self.session()
+              p = self.query()
+              url = via.unsealed(p.get("u") or "", p.get("s") or "", via_secret())
+              if url is None:
+                  raise Fail(403, "bad_link")
+              try:
+                  got = via.link(url, self.headers.get("Range"))
+              except (OSError, ValueError):
+                  raise Fail(502, "link_down")
+              self.pass_on(got)
+
+          def get_channel(self, name):
+              self.session()
+              try:
+                  got = via.channel(name)
+              except (OSError, ValueError):
+                  raise Fail(502, "channel_down")
+              if got is None:
+                  raise Fail(404, "not_found")
+              self.pass_on(got)
 
           def get_frames(self):
               """
@@ -2662,15 +2728,18 @@ configs:
       class Catalog:
           """What the addon said, on disk: shown at once however old, and asked again behind the scenes."""
 
-          def __init__(self, folder):
-              self.folder, self.lock, self.asking = folder, threading.Lock(), {}
+          def __init__(self, folder, own=None):
+              """[own] answers instead of the addon when it can: TMDB itself, for a house with a key."""
+              self.folder, self.lock, self.asking, self.own = folder, threading.Lock(), {}, own
 
           def file(self, path):
               return os.path.join(self.folder, hashlib.sha256(path.encode()).hexdigest()[:32] + ".gz")
 
           def ask(self, path):
-              data = get(CATALOG + path, 8 << 20)
-              json.loads(data)
+              data = self.own(path) if self.own else None
+              if data is None:
+                  data = get(CATALOG + path, 8 << 20)
+                  json.loads(data)
               os.makedirs(self.folder, exist_ok=True)
               part = f"{self.file(path)}.{threading.get_ident()}"
               with gzip.open(part, "wb", 5) as f:
@@ -3010,6 +3079,7 @@ configs:
               # Lists come without the title's own lettering; the big picture wears it.
               for t, m in zip(top or [], self.pool.map(lambda t: {} if t["logo"] else self.meta(t["type"], t["id"]), top or [])):
                   t["logo"] = t["logo"] or m.get("logo") or ""
+                  t["minutes"] = t["minutes"] or minutes(m.get("runtime"))
               return {"top": top or [], "rows": [r for r in rows if r["items"]]}
 
           def title(self, kind, ref, progress, listed):
@@ -3847,6 +3917,401 @@ configs:
                   shutil.rmtree(self.dir(name), ignore_errors=True)
                   self.films.pop(name, None)
                   total -= size
+  tmdb_py:
+    content: |
+      """TMDB asked directly, when the house has a key of its own.
+
+      It answers the same addresses as the public addon tela.py uses, in the same
+      shape, so every screen that reads the catalogue gains from the key without
+      knowing about it. Whatever it cannot answer (None) is left to the addon.
+      """
+      import datetime
+      import json
+      import os
+      import re
+      import threading
+      import urllib.error
+      import urllib.parse
+      import urllib.request
+      from concurrent.futures import ThreadPoolExecutor
+
+      API = os.environ.get("TMDB_API", "https://api.themoviedb.org/3")
+      IMAGES = "https://image.tmdb.org/t/p/"
+      ASKED = re.compile(r"^(?P<config>%7B[^/]+%7D)/(?P<what>catalog|meta)/(?P<kind>movie|series)/(?P<id>[^/]+?)(?:/(?P<extra>[^/]+))?\.json$$")
+      GENRES = {
+          "movie": {28: ("Ação", "Action"), 12: ("Aventura", "Adventure"), 16: ("Animação", "Animation"), 35: ("Comédia", "Comedy"), 80: ("Crime", "Crime"),
+                    99: ("Documentário", "Documentary"), 18: ("Drama", "Drama"), 10751: ("Família", "Family"), 14: ("Fantasia", "Fantasy"), 36: ("História", "History"),
+                    27: ("Terror", "Horror"), 10402: ("Música", "Music"), 9648: ("Mistério", "Mystery"), 10749: ("Romance", "Romance"),
+                    878: ("Ficção científica", "Science Fiction"), 10770: ("Cinema TV", "TV Movie"), 53: ("Thriller", "Thriller"), 10752: ("Guerra", "War"), 37: ("Faroeste", "Western")},
+          "series": {10759: ("Action & Adventure",) * 2, 16: ("Animação", "Animation"), 35: ("Comédia", "Comedy"), 80: ("Crime", "Crime"), 99: ("Documentário", "Documentary"),
+                     18: ("Drama", "Drama"), 10751: ("Família", "Family"), 10762: ("Kids",) * 2, 9648: ("Mistério", "Mystery"), 10763: ("News",) * 2, 10764: ("Reality",) * 2,
+                     10765: ("Sci-Fi & Fantasy",) * 2, 10766: ("Soap",) * 2, 10767: ("Talk",) * 2, 10768: ("War & Politics",) * 2, 37: ("Faroeste", "Western")},
+      }
+      AT_ONCE = 20    # what TMDB takes in one append_to_response
+
+
+      class Refused(Exception):
+          """TMDB does not know this key."""
+
+
+      def picture(path, size):
+          return f"{IMAGES}{size}{path}" if path else None
+
+
+      def length(minutes):
+          h, m = divmod(int(minutes or 0), 60)
+          return (f"{h}h" if h else "") + (f"{m}min" if m else "") or None
+
+
+      def moment(day):
+          return f"{day}T00:00:00.000Z" if day else None
+
+
+      class Tmdb:
+          def __init__(self, key, folder):
+              """[key] is asked for each time: it changes while this runs."""
+              self.key, self.file = key, os.path.join(folder, "tmdb-imdb.json")
+              self.lock, self.pool, self.numbers, self.fresh = threading.Lock(), ThreadPoolExecutor(12), None, 0
+
+          def get(self, path, key=None, **query):
+              key = key or self.key()
+              head = {"User-Agent": "juntos-contas", "Accept": "application/json"}
+              if len(key) > 40:
+                  head["Authorization"] = "Bearer " + key
+              else:
+                  query["api_key"] = key
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(f"{API}{path}?{urllib.parse.urlencode(query)}", headers=head), timeout=8) as res:
+                      return json.loads(res.read(8 << 20))
+              except urllib.error.HTTPError as exc:
+                  if exc.code == 401:
+                      raise Refused from None
+                  # Not the error itself: its address has the key in it.
+                  raise OSError(f"tmdb {exc.code}") from None
+
+          def works(self, key):
+              try:
+                  self.get("/configuration", key)
+                  return True
+              except Refused:
+                  return False
+
+          # ---------- IMDb numbers, which never change ----------
+          def known(self):
+              if self.numbers is None:
+                  try:
+                      with open(self.file, encoding="ascii") as f:
+                          self.numbers = json.load(f)
+                  except (OSError, ValueError):
+                      self.numbers = {}
+              return self.numbers
+
+          def imdb(self, media, number):
+              name = f"{media}/{number}"
+              with self.lock:
+                  if name in self.known():
+                      return self.numbers[name]
+              try:
+                  found = self.get(f"/{name}/external_ids").get("imdb_id") or ""
+              except OSError:
+                  return ""
+              self.learn(name, found)
+              return found
+
+          def learn(self, name, found):
+              if not re.fullmatch(r"tt\d+", found or ""):
+                  return
+              with self.lock:
+                  if self.known().get(name) != found:
+                      self.numbers[name] = found
+                      self.fresh += 1
+
+          def keep(self):
+              with self.lock:
+                  if not self.fresh:
+                      return
+                  self.fresh = 0
+                  data = json.dumps(self.numbers)
+                  os.makedirs(os.path.dirname(self.file), exist_ok=True)
+                  with open(self.file + ".novo", "w", encoding="ascii") as f:
+                      f.write(data)
+                  os.replace(self.file + ".novo", self.file)
+
+          # ---------- the addon's addresses ----------
+          def answer(self, path):
+              """The addon's answer to [path] as bytes, or None to ask the addon."""
+              asked = ASKED.match(path)
+              if not asked or not self.key():
+                  return None
+              try:
+                  language = json.loads(urllib.parse.unquote(asked["config"]))["language"]
+                  ref, extra = urllib.parse.unquote(asked["id"]), dict(urllib.parse.parse_qsl(asked["extra"] or ""))
+                  got = self.meta(asked["kind"], ref, language) if asked["what"] == "meta" else self.catalog(asked["kind"], ref, extra, language)
+                  self.keep()
+              except (OSError, ValueError, KeyError, TypeError, Refused):
+                  return None
+              return json.dumps(got, ensure_ascii=False).encode() if got else None
+
+          def catalog(self, kind, name, extra, language):
+              media = "movie" if kind == "movie" else "tv"
+              genre, page = extra.get("genre"), int(extra.get("skip") or 0) // 20 + 1
+              query = {"language": language, "page": page, "include_adult": "false"}
+              if name == "tmdb.search":
+                  rows = self.get(f"/search/{media}", query=extra["search"], **query)
+              elif name == "tmdb.trending":
+                  rows = self.get(f"/trending/{media}/{'week' if genre == 'Week' else 'day'}", language=language, page=page)
+              elif name in ("tmdb.top", "tmdb.latest"):
+                  query["sort_by"] = "popularity.desc"
+                  if name == "tmdb.latest":
+                      day = "primary_release_date" if media == "movie" else "first_air_date"
+                      query.update({"sort_by": f"{day}.desc", f"{day}.lte": datetime.date.today().isoformat(), "vote_count.gte": 5})
+                  if genre:
+                      number = next((n for n, names in GENRES[kind].items() if genre in names), None)
+                      if number is None:
+                          return None
+                      query["with_genres"] = number
+                  rows = self.get(f"/discover/{media}", **query)
+              else:
+                  return None
+              rows = [r for r in rows.get("results") or [] if r.get("id") and r.get("poster_path")]
+              numbers = list(self.pool.map(lambda r: self.imdb(media, r["id"]), rows))
+              metas = [self.short(kind, r, number, language) for r, number in zip(rows, numbers)]
+              # Nothing found is an answer to a search, and a fault in a list.
+              return {"metas": metas} if metas or name == "tmdb.search" else None
+
+          def short(self, kind, r, imdb, language):
+              day = r.get("release_date") or r.get("first_air_date") or ""
+              genres = [GENRES[kind][g][language == "en-US"] for g in r.get("genre_ids") or [] if g in GENRES[kind]]
+              out = {"id": f"tmdb:{r['id']}", "type": kind, "name": r.get("title") or r.get("name") or "", "genre": genres, "genres": genres,
+                     "poster": picture(r.get("poster_path"), "w342"), "background": picture(r.get("backdrop_path"), "w1280"), "posterShape": "regular",
+                     "imdbRating": f"{r['vote_average']:.1f}" if r.get("vote_average") else "", "year": day[:4], "releaseInfo": day[:4],
+                     "description": r.get("overview") or "", "links": []}
+              if imdb:
+                  out["imdb_id"] = imdb
+                  out["links"] = [{"name": out["imdbRating"], "category": "imdb", "url": f"https://imdb.com/title/{imdb}"}]
+              return out
+
+          def meta(self, kind, ref, language):
+              media = "movie" if kind == "movie" else "tv"
+              if re.fullmatch(r"tt\d+", ref):
+                  found = self.get(f"/find/{ref}", external_source="imdb_id", language=language).get(f"{media}_results") or []
+                  if not found:
+                      return None
+                  number = found[0]["id"]
+              elif re.fullmatch(r"tmdb:\d{1,9}", ref):
+                  number = ref[5:]
+              else:
+                  return None
+              short = language[:2]
+              ages = "release_dates" if media == "movie" else "content_ratings"
+              d = self.get(f"/{media}/{number}", language=language, append_to_response=f"external_ids,credits,images,videos,translations,{ages}",
+                           include_image_language=f"{short},en,null", include_video_language=f"{short},en,null")
+              imdb = (d.get("external_ids") or {}).get("imdb_id") or d.get("imdb_id") or (ref if ref.startswith("tt") else "")
+              self.learn(f"{media}/{number}", imdb)
+              genres = [g["name"] for g in d.get("genres") or []]
+              day = d.get("release_date") or d.get("first_air_date") or ""
+              cast = ((d.get("credits") or {}).get("cast") or [])[:20]
+              crew = (d.get("credits") or {}).get("crew") or []
+              directors = [c["name"] for c in crew if c.get("job") == "Director"]
+              writers = list(dict.fromkeys([c["name"] for c in d.get("created_by") or []] + [c["name"] for c in crew if c.get("job") in ("Screenplay", "Writer")]))
+              years = day[:4]
+              if kind == "series" and years:
+                  last = (d.get("last_air_date") or "")[:4]
+                  years = f"{years}-{last if d.get('status') in ('Ended', 'Canceled') else ''}"
+              rating = f"{d['vote_average']:.1f}" if d.get("vote_average") else ""
+              people = lambda what, names: [{"name": n, "category": what, "url": f"stremio:///search?search={urllib.parse.quote(n)}"} for n in names]
+              run = d.get("runtime") or next(iter(d.get("episode_run_time") or []), 0) or (d.get("last_episode_to_air") or {}).get("runtime")
+              trailers = [v for v in (d.get("videos") or {}).get("results") or [] if v.get("site") == "YouTube" and v.get("type") == "Trailer"]
+              trailers.sort(key=lambda v: v.get("iso_639_1") != short)
+              meta = {
+                  "id": f"tmdb:{number}", "type": kind, "name": d.get("title") or d.get("name") or "", "imdb_id": imdb or None,
+                  "description": d.get("overview") or self.english(d) or "", "genre": genres, "genres": genres, "imdbRating": rating,
+                  "poster": picture(d.get("poster_path"), "w500"), "background": picture(d.get("backdrop_path"), "original"),
+                  "logo": picture(self.logo(d, short), "original"), "released": moment(day), "year": years, "releaseInfo": years, "runtime": length(run),
+                  "director": directors, "writer": writers, "ageRating": self.age(d, media),
+                  "links": ([{"name": rating, "category": "imdb", "url": f"https://imdb.com/title/{imdb}"}] if imdb else [])
+                  + people("Cast", [c["name"] for c in cast]) + people("Directors", directors) + people("Writers", writers),
+                  "trailers": [{"source": v["key"], "type": "Trailer"} for v in trailers], "trailerStreams": [{"title": v.get("name") or "", "ytId": v["key"]} for v in trailers],
+                  "behaviorHints": {"defaultVideoId": imdb or None if kind == "movie" else None, "hasScheduledVideos": kind == "series"},
+                  "app_extras": {"cast": [{"name": c["name"], "character": c.get("character") or "", "photo": picture(c.get("profile_path"), "w276_and_h350_face")} for c in cast]},
+              }
+              if kind == "series":
+                  meta["videos"] = self.episodes(number, [s["season_number"] for s in d.get("seasons") or []], imdb or f"tmdb:{number}", language)
+              return {"meta": meta}
+
+          def episodes(self, number, seasons, ref, language):
+              parts = [seasons[i:i + AT_ONCE] for i in range(0, len(seasons), AT_ONCE)]
+              got = self.pool.map(lambda some: self.get(f"/tv/{number}", language=language, append_to_response=",".join(f"season/{s}" for s in some)), parts)
+              out = []
+              for some, answer in zip(parts, got):
+                  for s in some:
+                      for e in (answer.get(f"season/{s}") or {}).get("episodes") or []:
+                          n = e["episode_number"]
+                          out.append({"id": f"{ref}:{s}:{n}", "name": e.get("name") or "", "season": s, "number": n, "episode": n,
+                                      "thumbnail": picture(e.get("still_path"), "w500"), "overview": e.get("overview") or "", "description": e.get("overview") or "",
+                                      "rating": f"{e.get('vote_average') or 0:.1f}", "runtime": length(e.get("runtime")), "firstAired": moment(e.get("air_date")), "released": moment(e.get("air_date"))})
+              return out
+
+          @staticmethod
+          def english(d):
+              return next((t["data"].get("overview") for t in (d.get("translations") or {}).get("translations") or [] if t.get("iso_639_1") == "en"), None)
+
+          @staticmethod
+          def logo(d, short):
+              logos = [x for x in (d.get("images") or {}).get("logos") or [] if str(x.get("file_path", "")).endswith(".png")]
+              order = {short: 0, "en": 1}
+              return min(logos, key=lambda x: (order.get(x.get("iso_639_1"), 2), -(x.get("vote_average") or 0)))["file_path"] if logos else None
+
+          @staticmethod
+          def age(d, media):
+              for r in (d.get("release_dates" if media == "movie" else "content_ratings") or {}).get("results") or []:
+                  if r.get("iso_3166_1") == "BR":
+                      return r.get("rating") or next((x["certification"] for x in r.get("release_dates") or [] if x.get("certification")), None)
+              return None
+  via_py:
+    content: |
+      """What a simple device cannot fetch by itself, fetched here.
+
+      A Nintendo Switch talks to this server without trouble, and to the rest of the
+      internet only when its clock is right and its little network memory is free. So
+      its covers, a source that is a plain link, and its own updates come through
+      here. Only what this server itself offered is fetched: no address is taken on
+      trust.
+      """
+      import base64
+      import hashlib
+      import hmac
+      import os
+      import re
+      import threading
+      import time
+      import urllib.error
+      import urllib.parse
+      import urllib.request
+
+      import tela
+
+      HOSTS = {"image.tmdb.org", "images.metahub.space", "live.metahub.space", "episodes.metahub.space", "assets.fanart.tv", "m.media-amazon.com"}
+      MAX_PICTURE = 6 << 20
+      KEEP = 400 << 20
+      CHANNEL_FILE = re.compile(r"^(?:switch\.json|juntos-switch-\d+\.\d+\.\d+\.nro)$$")
+
+
+      def kind_of(data):
+          if data.startswith(b"\xff\xd8\xff"):
+              return "image/jpeg"
+          if data.startswith(b"\x89PNG\r\n\x1a\n"):
+              return "image/png"
+          return None
+
+
+      class SameHosts(urllib.request.HTTPRedirectHandler):
+          def redirect_request(self, req, fp, code, msg, headers, newurl):
+              if not allowed(newurl):
+                  raise OSError("redirect")
+              return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+      def allowed(url):
+          try:
+              u = urllib.parse.urlsplit(url)
+              return u.scheme == "https" and u.hostname in HOSTS and u.port in (None, 443) and not u.username
+          except ValueError:
+              return False
+
+
+      class Pictures:
+          """Covers from the few places the catalogue uses, kept on disk for the whole house."""
+
+          def __init__(self, folder):
+              self.folder, self.lock, self.asking, self.written = folder, threading.Lock(), {}, 0
+              self.opener = urllib.request.build_opener(SameHosts)
+
+          def fetch(self, url):
+              req = urllib.request.Request(url, headers={"User-Agent": "juntos-contas", "Accept": "image/jpeg,image/png"})
+              with self.opener.open(req, timeout=12) as res:
+                  data = res.read(MAX_PICTURE + 1)
+              if len(data) > MAX_PICTURE or not kind_of(data):
+                  raise ValueError("not a picture")
+              return data
+
+          def get(self, url):
+              """(bytes, type), or None when it could not be had."""
+              path = os.path.join(self.folder, hashlib.sha256(url.encode()).hexdigest()[:32])
+              while True:
+                  try:
+                      with open(path, "rb") as f:
+                          data = f.read()
+                      os.utime(path)
+                      return data, kind_of(data)
+                  except OSError:
+                      pass
+                  with self.lock:
+                      busy = self.asking.get(path)
+                      if not busy:
+                          mine = self.asking[path] = threading.Event()
+                  if not busy:
+                      break
+                  if not busy.wait(15) or not os.path.exists(path):
+                      return None
+              try:
+                  data = self.fetch(url)
+                  os.makedirs(self.folder, exist_ok=True)
+                  with open(path + ".novo", "wb") as f:
+                      f.write(data)
+                  os.replace(path + ".novo", path)
+                  self.count(len(data))
+                  return data, kind_of(data)
+              except (OSError, ValueError):
+                  return None
+              finally:
+                  with self.lock:
+                      self.asking.pop(path, None)
+                  mine.set()
+
+          def count(self, n):
+              with self.lock:
+                  self.written += n
+                  if self.written < KEEP // 10:
+                      return
+                  self.written = 0
+              files = sorted(((e.stat().st_mtime, e.stat().st_size, e.path) for e in os.scandir(self.folder)), reverse=True)
+              room = KEEP
+              for _, size, path in files:
+                  room -= size
+                  if room < 0:
+                      try:
+                          os.remove(path)
+                      except OSError:
+                          pass
+
+
+      def sealed(url, secret):
+          """An address only this server can have written, for a link one of the sources gave."""
+          u = base64.urlsafe_b64encode(url.encode()).decode().rstrip("=")
+          return f"/api/via?u={u}&s={hmac.new(secret.encode(), u.encode(), hashlib.sha256).hexdigest()[:32]}"
+
+
+      def unsealed(u, s, secret):
+          if not hmac.compare_digest(hmac.new(secret.encode(), u.encode(), hashlib.sha256).hexdigest()[:32].encode(), s.encode()):
+              return None
+          try:
+              return base64.urlsafe_b64decode(u + "=" * (-len(u) % 4)).decode()
+          except ValueError:
+              return None
+
+
+      def link(url, asked):
+          """The answer of a link, whatever its status, for the part of it asked for."""
+          req = urllib.request.Request(url, headers={"User-Agent": "juntos", **({"Range": asked} if asked else {})})
+          try:
+              return urllib.request.urlopen(req, timeout=20)
+          except urllib.error.HTTPError as exc:
+              return exc
+
+
+      def channel(name):
+          return link(f"{tela.CHANNEL}{name}?{int(time.time() // 300)}", None) if CHANNEL_FILE.match(name) else None
   page_html:
     content: |
       <!doctype html>

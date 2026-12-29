@@ -4,7 +4,7 @@ name: juntos Contas
 tagline: Accounts, profiles and watch sync for juntos on the phone, TV and PC
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-contas/icon.svg
 category: media
-version: "1.6.0"
+version: "1.7.0"
 port: 8097
 description: >-
   The server behind the juntos phone app. One account per person and up to six
@@ -34,9 +34,10 @@ repo: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
 support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
 gallery: []
 releaseNotes: >-
-  Choosing a scene now shows it: the players of the phone, the TV and the
-  Switch get one small picture for every fifteen seconds of the film. They are
-  made here, by a separate container with no network, and kept for next time.
+  A TMDB key saved on the phone now serves the whole house: lists, search and
+  title pages of every device come straight from TMDB, with the public
+  catalogue as a fallback. The Switch gets its covers, its updates and the
+  sources that are plain links through this server when it cannot reach them.
 dependencies: []
 path: ""
 defaultUsername: ""

@@ -150,6 +150,7 @@ class House:
         # Lists come without the title's own lettering; the big picture wears it.
         for t, m in zip(top or [], self.pool.map(lambda t: {} if t["logo"] else self.meta(t["type"], t["id"]), top or [])):
             t["logo"] = t["logo"] or m.get("logo") or ""
+            t["minutes"] = t["minutes"] or minutes(m.get("runtime"))
         return {"top": top or [], "rows": [r for r in rows if r["items"]]}
 
     def title(self, kind, ref, progress, listed):

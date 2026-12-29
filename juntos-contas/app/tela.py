@@ -44,15 +44,18 @@ def get(url, limit, timeout=12):
 class Catalog:
     """What the addon said, on disk: shown at once however old, and asked again behind the scenes."""
 
-    def __init__(self, folder):
-        self.folder, self.lock, self.asking = folder, threading.Lock(), {}
+    def __init__(self, folder, own=None):
+        """[own] answers instead of the addon when it can: TMDB itself, for a house with a key."""
+        self.folder, self.lock, self.asking, self.own = folder, threading.Lock(), {}, own
 
     def file(self, path):
         return os.path.join(self.folder, hashlib.sha256(path.encode()).hexdigest()[:32] + ".gz")
 
     def ask(self, path):
-        data = get(CATALOG + path, 8 << 20)
-        json.loads(data)
+        data = self.own(path) if self.own else None
+        if data is None:
+            data = get(CATALOG + path, 8 << 20)
+            json.loads(data)
         os.makedirs(self.folder, exist_ok=True)
         part = f"{self.file(path)}.{threading.get_ident()}"
         with gzip.open(part, "wb", 5) as f:

@@ -45,14 +45,16 @@ from xml.etree import ElementTree
 import casa
 import quadros
 import tela
+import tmdb
 import tocar
+import via
 
 PORT = int(os.environ.get("CONTAS_PORT", "8097"))
 DATA = os.environ.get("CONTAS_DATA", "/data")
 TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
 TS_PORT = int(os.environ.get("TS_PORT", "8090"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 
 PAIR_SECONDS = 600
 WATCHED_RATIO = 0.92
@@ -150,6 +152,12 @@ def setting(key, default=None):
 
 def set_setting(key, value):
     q("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+
+
+def via_secret():
+    if not setting("via_secret"):
+        q("INSERT OR IGNORE INTO settings(key,value) VALUES('via_secret',?)", (secrets.token_hex(24),))
+    return setting("via_secret")
 
 
 def invite_code():
@@ -953,7 +961,9 @@ TUNNEL_TARGET = os.environ.get("TUNNEL_TARGET", "http://juntos-contas_server_1:8
 TUNNEL_CONTROL = os.environ.get("TUNNEL_CONTROL", "https://controlplane.tailscale.com")
 
 
-catalog = tela.Catalog(os.path.join(DATA, "catalogo"))
+own_tmdb = tmdb.Tmdb(lambda: setting("tmdb_key", "") or "", os.path.join(DATA, "catalogo"))
+catalog = tela.Catalog(os.path.join(DATA, "catalogo"), own_tmdb.answer)
+pictures = via.Pictures(os.path.join(DATA, "capas"))
 page = tela.Page(os.path.join(DATA, "tela"), os.environ.get("TELA_DIR"))
 house = casa.House(catalog, page)
 torrents = tocar.Torrents(TS_HOST, TS_PORT)
@@ -1110,6 +1120,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.get_subtitle(path[14:])
             if method == "GET" and path.startswith("/api/frames/"):
                 return self.get_frame(path)
+            if method == "GET" and path.startswith("/api/channel/"):
+                return self.get_channel(path[13:])
             if method == "GET" and path == "/api/qr":
                 return self.get_qr()
             if method == "GET" and path.startswith("/api/studios"):
@@ -1189,6 +1201,9 @@ class Handler(BaseHTTPRequestHandler):
             ("GET", "app"): self.get_app,
             ("PUT", "app"): self.put_app,
             ("GET", "app/apk"): self.get_apk,
+            ("GET", "pic"): self.get_pic,
+            ("GET", "via"): self.get_via,
+            ("HEAD", "via"): self.get_via,
         }
         handler = routes.get(key)
         if handler is None:
@@ -1509,13 +1524,19 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, {"ok": True})
 
     def put_tmdb(self):
-        """The house's TMDB key: every signed-in phone gets it and searches TMDB itself."""
+        """The house's TMDB key: from here on the catalogue of every device is asked with it."""
         self.admin()
         key = text(self.body(), "key", 400, required=False) or ""
         if key and not re.fullmatch(r"[A-Za-z0-9._-]{20,400}", key):
             raise Fail(400, "bad_key")
+        try:
+            if key and not own_tmdb.works(key):
+                raise Fail(400, "bad_key")
+            reached = True
+        except (OSError, ValueError):
+            reached = False    # kept all the same: the phone has just tried it
         set_setting("tmdb_key", key)
-        self.send_json(200, {"ok": True})
+        self.send_json(200, {"ok": True, "house": True, "reached": reached})
 
     # TV login, like "enter this code on your phone": the TV shows a code (and the
     # same code as a QR), a signed-in phone approves it, and the TV's next poll
@@ -1756,7 +1777,48 @@ class Handler(BaseHTTPRequestHandler):
         failed = tuple(k for k in (p.get("avoid") or "").split(",") if k)[:20]
         run = plays.get(None, hub_run, want, p.get("dubbed") == "1", quality, (p.get("device") or "")[:20], failed, at,
                         {"1": 1, "2": 2}.get(p.get("light"), 0))
-        self.send_json(200, run.answer(wait, p.get("seen")))
+        got = run.answer(wait, p.get("seen"))
+        if str(got.get("url") or "").startswith("http"):
+            got["via"] = via.sealed(got["url"], via_secret())
+        self.send_json(200, got)
+
+    # ---------- for a device that cannot get out by itself (via.py) ----------
+    def get_pic(self):
+        self.session()
+        url = self.query().get("u") or ""
+        if not via.allowed(url):
+            raise Fail(400, "bad_picture")
+        got = pictures.get(url)
+        if got is None:
+            raise Fail(502, "no_picture")
+        self.send_bytes(*got, "private, max-age=604800")
+
+    def pass_on(self, got):
+        got.getheader = got.headers.get
+        with got:
+            self.relay(self.command, got, got)
+
+    def get_via(self):
+        self.session()
+        p = self.query()
+        url = via.unsealed(p.get("u") or "", p.get("s") or "", via_secret())
+        if url is None:
+            raise Fail(403, "bad_link")
+        try:
+            got = via.link(url, self.headers.get("Range"))
+        except (OSError, ValueError):
+            raise Fail(502, "link_down")
+        self.pass_on(got)
+
+    def get_channel(self, name):
+        self.session()
+        try:
+            got = via.channel(name)
+        except (OSError, ValueError):
+            raise Fail(502, "channel_down")
+        if got is None:
+            raise Fail(404, "not_found")
+        self.pass_on(got)
 
     def get_frames(self):
         """
