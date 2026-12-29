@@ -54,7 +54,7 @@ DATA = os.environ.get("CONTAS_DATA", "/data")
 TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
 TS_PORT = int(os.environ.get("TS_PORT", "8090"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 
 PAIR_SECONDS = 600
 WATCHED_RATIO = 0.92

@@ -72,10 +72,37 @@ services:
 
   # Makes the small pictures the players show while somebody looks for a scene
   # (quadros.py). The same image as above, for the ffmpeg in it, with no network
-  # and nothing but one folder: it decodes files strangers made.
+  # and nothing but one folder: it decodes files strangers made. Its script goes
+  # in the command: Docker refuses to start anything here when a read-only
+  # container is given a config written in this file.
   quadros:
     image: ghcr.io/yourok/torrserver:MatriX.152@sha256:3931b898b70cd30364efaebf1432fe4691237f33279653c534ee68dc1a412d4a
-    command: ["sh", "/quadros.sh", "/oficina"]
+    command:
+      - sh
+      - -c
+      - |
+        #!/bin/sh
+        # Turns one key frame at a time into a small picture, for quadros.py. Runs in a
+        # container of its own with no network: what a stranger's video file may do to a
+        # decoder stays in here. Each line of the pipe is "name hdr".
+        cd "$$1" || exit 1
+        rm -f ./*.mkv ./*.jpg ./*.fim fila
+        mkfifo fila && exec 3<>fila
+        small='scale=w=320:h=trunc(320/dar/2)*2:flags=area,setsar=1'
+        bright='zscale=t=linear:npl=180,format=gbrpf32le,tonemap=hable:desat=0,zscale=p=bt709:t=bt709:m=bt709:r=pc,format=yuv420p'
+        one() {
+          f="$$small"
+          [ "$$2" = 1 ] && f="$$small,$$bright"
+          timeout 15 ffmpeg -nostdin -v error -threads 1 -i "$$1.mkv" -map 0:v:0 -frames:v 1 -vf "$$f" -q:v 5 -y "$$1.jpg" 2>/dev/null ||
+            { [ "$$2" = 1 ] && timeout 15 ffmpeg -nostdin -v error -threads 1 -i "$$1.mkv" -map 0:v:0 -frames:v 1 -vf "$$small" -q:v 5 -y "$$1.jpg" 2>/dev/null; }
+          : > "$$1.fim"
+        }
+        while read -r name hdr <&3; do
+          case "$$name" in *[!0-9a-f]* | '') continue ;; esac
+          one "$$name" "$$hdr" &
+        done
+      - quadros
+      - /oficina
     restart: on-failure
     stop_grace_period: 2s
     network_mode: none
@@ -88,9 +115,6 @@ services:
     pids_limit: 64
     volumes:
       - ${APP_DATA_DIR}/data/quadros/oficina:/oficina
-    configs:
-      - source: quadros_sh
-        target: /quadros.sh
 
   # A Tailscale of this app's own, for TVs that cannot run one. It sits idle,
   # signed in to nothing, until the admin turns on "Acesso de fora" in the phone
@@ -164,7 +188,7 @@ configs:
       TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
       TS_PORT = int(os.environ.get("TS_PORT", "8090"))
       HERE = os.path.dirname(os.path.abspath(__file__))
-      VERSION = "1.7.0"
+      VERSION = "1.7.1"
 
       PAIR_SECONDS = 600
       WATCHED_RATIO = 0.92
@@ -4707,25 +4731,3 @@ configs:
       <path d="M13.720,18.85a0.33,0.33 0,1 1,0.66 0a0.33,0.33 0,1 1,-0.66 0z M18.120,18.85a0.33,0.33 0,1 1,0.66 0a0.33,0.33 0,1 1,-0.66 0z" fill="#FFFFFF" fill-opacity="1"/>
       </g>
       </svg>
-  quadros_sh:
-    content: |
-      #!/bin/sh
-      # Turns one key frame at a time into a small picture, for quadros.py. Runs in a
-      # container of its own with no network: what a stranger's video file may do to a
-      # decoder stays in here. Each line of the pipe is "name hdr".
-      cd "$$1" || exit 1
-      rm -f ./*.mkv ./*.jpg ./*.fim fila
-      mkfifo fila && exec 3<>fila
-      small='scale=w=320:h=trunc(320/dar/2)*2:flags=area,setsar=1'
-      bright='zscale=t=linear:npl=180,format=gbrpf32le,tonemap=hable:desat=0,zscale=p=bt709:t=bt709:m=bt709:r=pc,format=yuv420p'
-      one() {
-        f="$$small"
-        [ "$$2" = 1 ] && f="$$small,$$bright"
-        timeout 15 ffmpeg -nostdin -v error -threads 1 -i "$$1.mkv" -map 0:v:0 -frames:v 1 -vf "$$f" -q:v 5 -y "$$1.jpg" 2>/dev/null ||
-          { [ "$$2" = 1 ] && timeout 15 ffmpeg -nostdin -v error -threads 1 -i "$$1.mkv" -map 0:v:0 -frames:v 1 -vf "$$small" -q:v 5 -y "$$1.jpg" 2>/dev/null; }
-        : > "$$1.fim"
-      }
-      while read -r name hdr <&3; do
-        case "$$name" in *[!0-9a-f]* | '') continue ;; esac
-        one "$$name" "$$hdr" &
-      done
