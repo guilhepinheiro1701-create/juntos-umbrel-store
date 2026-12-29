@@ -19,3 +19,6 @@ Inter, de The Inter Project Authors (SIL Open Font License 1.1, em licenses/Inte
 https://github.com/rsms/inter
 
 Os logotipos dos serviços de streaming pertencem aos seus donos e são carregados do TMDB. Este app usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.
+
+O app para Nintendo Switch (juntos-switch-*.nro), também sob a GPL-3.0, inclui:
+libnx (ISC) https://github.com/switchbrew/libnx, mpv (GPL-2.0 ou posterior) https://github.com/mpv-player/mpv, FFmpeg (GPL) https://ffmpeg.org, libass (ISC), curl, zlib, Mesa (MIT), NanoVG (zlib) https://github.com/memononen/nanovg, stb (domínio público) e JSON for Modern C++ (MIT).
