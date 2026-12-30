@@ -30,6 +30,8 @@ services:
         target: /app/contas.py
       - source: tocar_py
         target: /app/tocar.py
+      - source: gemeos_py
+        target: /app/gemeos.py
       - source: tela_py
         target: /app/tela.py
       - source: casa_py
@@ -116,6 +118,26 @@ services:
     volumes:
       - ${APP_DATA_DIR}/data/quadros/oficina:/oficina
 
+  # Asks the router to let other peers call the port above (porta.py). It has to
+  # stand on the house's own network for the router to hear it, so it does that
+  # and nothing else: it opens no port here and reaches no other part of the app.
+  porta:
+    image: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+    command: ["python", "-u", "/porta.py", "51897", "/estado"]
+    restart: on-failure
+    stop_grace_period: 5s
+    network_mode: host
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 96m
+    pids_limit: 16
+    volumes:
+      - ${APP_DATA_DIR}/data/porta:/estado
+    configs:
+      - source: porta_py
+        target: /porta.py
+
   # A Tailscale of this app's own, for TVs that cannot run one. It sits idle,
   # signed in to nothing, until the admin turns on "Acesso de fora" in the phone
   # app; then Tailscale Funnel gives the server above, and nothing else on the
@@ -177,6 +199,7 @@ configs:
       from xml.etree import ElementTree
 
       import casa
+      import gemeos
       import quadros
       import tela
       import tmdb
@@ -188,7 +211,7 @@ configs:
       TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
       TS_PORT = int(os.environ.get("TS_PORT", "8090"))
       HERE = os.path.dirname(os.path.abspath(__file__))
-      VERSION = "1.7.2"
+      VERSION = "1.8.0"
 
       PAIR_SECONDS = 600
       WATCHED_RATIO = 0.92
@@ -842,8 +865,12 @@ configs:
                       have = self.streams.get(key)
                       if have is None:
                           self.streams[key] = s
-                      elif (s.get("seeders") or 0) > (have.get("seeders") or 0):
-                          have["seeders"] = s["seeders"]
+                      else:
+                          if (s.get("seeders") or 0) > (have.get("seeders") or 0):
+                              have["seeders"] = s["seeders"]
+                          # One swarm, two sources: each knows trackers, and so people, that the other does not.
+                          if s.get("sources"):
+                              have["sources"] = list(dict.fromkeys((have.get("sources") or []) + s["sources"]))[:16]
                   self.waiting -= 1
                   self.cond.notify_all()
 
@@ -1119,8 +1146,34 @@ configs:
       pictures = via.Pictures(os.path.join(DATA, "capas"))
       page = tela.Page(os.path.join(DATA, "tela"), os.environ.get("TELA_DIR"))
       house = casa.House(catalog, page)
-      torrents = tocar.Torrents(TS_HOST, TS_PORT)
+      twins = gemeos.Twins()
+      torrents = tocar.Torrents(TS_HOST, TS_PORT, twins.learn)
       plays = tocar.Plays(torrents)
+      twins_sought = {}
+
+
+      def seek_twins(link, number):
+          """Opens the search results that may be the same file, only to read what is inside: gemeos.py learns the sizes on the way."""
+          ref, size, now = gemeos.ref_of(link), twins.size(link, number), time.monotonic()
+          if not size:
+              return
+          with hub_lock:
+              for k in [k for k, t in twins_sought.items() if now - t > 600]:
+                  del twins_sought[k]
+              if ref in twins_sought:
+                  return
+              twins_sought[ref] = now
+              runs = list(hub_runs.values())
+          for run in runs:
+              streams = run.answer(0)[0]
+              if not any((s.get("infoHash") or "").lower() == ref for s in streams):
+                  continue
+              others = tocar.alike(streams, ref, size)
+              if others:
+                  with ThreadPoolExecutor(max_workers=3) as pool:
+                      list(pool.map(lambda o: torrents.files(o, time.monotonic() + 20, lambda: False), others))
+                  log(f"gemeos: {ref[:8]}: {len(others)} parecidos, {len(twins.of(link, number))} iguais")
+              return
       frames = quadros.Quadros(torrents, os.path.join(DATA, "quadros"), log=lambda s: log(s))
 
 
@@ -1349,6 +1402,7 @@ configs:
                   ("DELETE", "sources/#"): self.delete_source,
                   ("GET", "streams"): self.get_streams,
                   ("GET", "play"): self.get_play,
+                  ("GET", "options"): self.get_options,
                   ("GET", "frames"): self.get_frames,
                   ("GET", "subtitles"): self.get_subtitles,
                   ("GET", "app"): self.get_app,
@@ -1851,7 +1905,7 @@ configs:
                       # Only the host: addon addresses and feeds often carry a private key in the path.
                       item["host"] = urllib.parse.urlsplit(r["url"]).netloc
                   out.append(item)
-              return {"sources": out, "addon": f"/addon/{addon_key()}/manifest.json"}
+              return {"sources": out, "port": port_state(), "addon": f"/addon/{addon_key()}/manifest.json"}
 
           def get_sources(self):
               self.send_json(200, self.sources_payload(self.person()))
@@ -1912,6 +1966,22 @@ configs:
               streams, done = hub_run(want).answer(wait, after)
               self.send_json(200, {"streams": streams, "done": done})
 
+          def get_options(self):
+              """All there is for a title, for a person to choose from: the same question as play, and "pick" goes back to it."""
+              self.session()
+              p = self.query()
+              try:
+                  wait = min(max(float(p.get("wait", "3")), 0), 20)
+                  after = int(p.get("after", "0"))
+                  quality = min(max(int(p.get("quality", "3")), 1), 4)
+                  want = wanted(p.get("type"), imdb_of(p.get("type"), p.get("id") or ""), p.get("season"), p.get("episode"), [p.get("title")])
+              except ValueError:
+                  raise Fail(400, "bad_query")
+              run = hub_run(want)
+              streams, done = run.answer(wait, after)
+              found = tocar.offered(streams, want, p.get("dubbed") == "1", quality, (p.get("device") or "")[:20], {"1": 1, "2": 2}.get(p.get("light"), 0))
+              self.send_json(200, {"options": found, "seen": len(streams), "done": done, "why": run.report()["why"] if done and not found else ""})
+
           def get_play(self):
               """
               The address to play for a title, chosen here. Ask with wait and the last
@@ -1929,12 +1999,14 @@ configs:
                   raise Fail(400, "bad_query")
               failed = tuple(k for k in (p.get("avoid") or "").split(",") if k)[:20]
               run = plays.get(None, hub_run, want, p.get("dubbed") == "1", quality, (p.get("device") or "")[:20], failed, at,
-                              {"1": 1, "2": 2}.get(p.get("light"), 0))
+                              {"1": 1, "2": 2}.get(p.get("light"), 0), (p.get("pick") or "")[:16])
               got = run.answer(wait, p.get("seen"))
               if str(got.get("url") or "").startswith("http"):
                   got["via"] = via.sealed(got["url"], via_secret())
               if got.get("stage") == "none":
                   got["sources"] = run.search.report()
+                  if run.pick:
+                      got["sources"]["why"] = "Essa fonte não mandou vídeo agora. Escolha outra."
               self.send_json(200, got)
 
           # ---------- for a device that cannot get out by itself (via.py) ----------
@@ -2197,16 +2269,42 @@ configs:
               done = threading.Event()
               try:
                   conn.request(method, target + ("?" + qs if qs else ""), headers=headers)
-                  threading.Thread(target=self.watch_client, args=(conn.sock, done), daemon=True).start()
-                  resp = conn.getresponse()
+                  upstream = [conn.sock]
+                  threading.Thread(target=self.watch_client, args=(upstream, done), daemon=True).start()
+                  sock, resp = conn.sock, conn.getresponse()
               except (OSError, http.client.HTTPException):
                   done.set()
                   conn.close()
                   raise Fail(502, "torrserver_down")
+              asked = dict(params)
+              merged = None
               try:
-                  self.relay(method, conn, resp)
+                  if method == "GET" and "stat" in asked and resp.status == 200:
+                      return self.swarm(asked.get("link"), resp.read(8 << 20))
+                  span = re.match(r"bytes (\d+)-(\d+)/\d+$$", resp.getheader("Content-Range") or "")
+                  if method == "GET" and "play" in asked and resp.status == 206 and span and (asked.get("index") or "").isdigit() and gemeos.ref_of(asked.get("link")):
+                      at, end = map(int, span.groups())
+                      merged = gemeos.Merged(twins, TS_HOST, TS_PORT, int(asked["index"]), gemeos.Stream(asked["link"], at, conn, sock, resp), end, log,
+                                             ENOUGH * int(resp.getheader("Content-Range").rsplit("/", 1)[1]) / 6600, torrents, seek_twins)
+                      upstream.append(merged)
+                  self.relay(method, conn, merged or resp, resp.status)
               finally:
                   done.set()
+                  if merged:
+                      merged.close()
+                  conn.close()
+
+          def swarm(self, link, data):
+              """What TorrServer says of a torrent, and what it does not: how much is ready ahead of the player, and who else has the file."""
+              try:
+                  got = json.loads(data)
+                  twins.learn(link, got.get("file_stats"))
+                  got["ahead"] = torrents.ahead(gemeos.ref_of(link))
+                  got["twins"] = max((len(twins.of(link, f.get("id"))) for f in got.get("file_stats") or []), default=0)
+                  got["port"] = port_state().get("state")
+              except (ValueError, AttributeError, TypeError):
+                  return self.send_bytes(data, "application/json", "no-store")
+              self.send_json(200, got)
 
           def watch_client(self, upstream, done):
               """
@@ -2220,13 +2318,13 @@ configs:
                   while not done.is_set():
                       if poll.poll(500):
                           if not done.is_set():
-                              upstream.shutdown(socket.SHUT_RDWR)
+                              upstream[-1].shutdown(socket.SHUT_RDWR)
                           return
               except (OSError, ValueError):
                   pass
 
-          def relay(self, method, conn, resp):
-              self.send_response(resp.status)
+          def relay(self, method, conn, resp, status=None):
+              self.send_response(status or resp.status)
               length = resp.getheader("Content-Length")
               for name in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"):
                   value = resp.getheader(name)
@@ -2297,7 +2395,24 @@ configs:
           # container nobody can call in, and a peer whose own router is closed can
           # only ever be reached that way.
           "PeersListenPort": (0, 51897),
+          # People send to those who send. With no limit set TorrServer gives each of
+          # them 100 KB more than it got and then nothing, and is the last in every
+          # line; with one it gives what it has. In KB a second: 8 Mb/s.
+          "UploadRateLimit": (0, 1024),
       }
+
+
+      ENOUGH = float(os.environ.get("CONTAS_ENOUGH", "6"))   # times the speed a film plays at, below which its twins help
+
+
+      def port_state():
+          """What porta.py last wrote: whether the router lets the others call in."""
+          try:
+              with open(os.path.join(DATA, "porta", "estado.json"), encoding="utf-8") as f:
+                  got = json.load(f)
+              return got if time.time() - got["at"] < 7200 else {}
+          except (OSError, ValueError, KeyError, TypeError):
+              return {}
 
 
       def tune_torrserver():
@@ -2346,6 +2461,7 @@ configs:
       Switch asks here and gets one address that is already sending video. Same rules
       as Starter.kt and Sources.kt of the Android app.
       """
+      import hashlib
       import http.client
       import json
       import math
@@ -2358,12 +2474,33 @@ configs:
       PORTUGUESE = re.compile(r"dublad|nacional|pt-?br|portugu|🇧🇷", re.I)
       DUAL = re.compile(r"\bdual\b|\bdub\b", re.I)
       FOREIGN = re.compile(r"hindi|tamil|telugu|japan|\bjap\b|korean|\bkor\b|chinese|russian|\brus\b|\bita\b|italian|french|german|"
-                           r"spanish|castellano|latino|🇮🇳|🇷🇺|🇮🇹|🇫🇷|🇩🇪|🇪🇸|🇲🇽|🇯🇵|anime|subsplease", re.I)
+                           r"spanish|castellano|latino|🇮🇳|🇷🇺|🇮🇹|🇫🇷|🇩🇪|🇪🇸|🇲🇽|🇯🇵", re.I)
+      ANIME = re.compile(r"anime|subsplease", re.I)
       JUNK = re.compile(r"\b(?:hd-?cam|cam-?rip|cam|hd-?ts|telesync|telecine|hd-?tc|ts-?rip|screener|dvdscr|trailer)\b", re.I)
       VIDEO = re.compile(r"\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts|wmv|mpg)$$", re.I)
       QUALITIES = ((4, "4K", re.compile(r"2160p|\b4k\b|uhd", re.I)), (3, "1080p", re.compile(r"1080p|fhd", re.I)),
                    (2, "720p", re.compile(r"720p|\bhd\b", re.I)), (1, "480p", re.compile(r"480p|\bsd\b|dvdrip", re.I)))
       TRACKER = re.compile(r"^(?:udp|https?)://[\w.:/-]+$$")
+
+      # The languages a release says it has. Same list as Sources.kt.
+      LANGUAGES = (
+          ("en", re.compile(r"🇬🇧|🇺🇸|\b(?:english|eng)\b(?![ ._-]*subs?)", re.I)), ("es", re.compile(r"🇪🇸|🇲🇽|\b(?:spanish|castellano|latino|espa[nñ]ol)\b", re.I)),
+          ("fr", re.compile(r"🇫🇷|\b(?:true)?french\b|\bvff\b", re.I)), ("it", re.compile(r"🇮🇹|\bitalian\b|\bita\b", re.I)),
+          ("de", re.compile(r"🇩🇪|\bgerman\b", re.I)), ("ja", re.compile(r"🇯🇵|\bjapanese\b|\bjap\b", re.I)), ("ko", re.compile(r"🇰🇷|\bkorean\b|\bkor\b", re.I)),
+          ("zh", re.compile(r"🇨🇳|🇹🇼|\bchinese\b", re.I)), ("hi", re.compile(r"🇮🇳|\b(?:hindi|tamil|telugu)\b", re.I)), ("ru", re.compile(r"🇷🇺|\brussian\b|\brus\b", re.I)),
+      )
+      NAMED = re.compile(r"^.*?\b(?:(?:19|20)\d\d|S\d\d?(?:E\d+)?)\b", re.I)
+
+
+      def beyond(text):
+          """What comes after the year or the episode of each line: before it stands the title, and "The Italian Job" is not in Italian."""
+          return "\n".join(NAMED.sub("", line) for line in text.split("\n"))
+
+
+      def languages(text, dubbed):
+          said = beyond(text)
+          return (["pt"] if dubbed else []) + [k for k, rx in LANGUAGES if rx.search(said)]
+
 
       # What each device cannot open, by what release names say. A film that plays silent is no film.
       NO_DTS = re.compile(r"\bdts\b|dts-?hd|dts-?x|truehd", re.I)
@@ -2384,23 +2521,67 @@ configs:
       ENOUGH = 1.4
 
 
+      SEEDS = re.compile(r"👤\s*(\d+)")
+      SIZE = re.compile(r"💾\s*([\d.,]+)\s*([KMGT])i?B", re.I)
+
+
+      def said_size(text):
+          """The size a source writes in words, "💾 2.9 GB"."""
+          m = SIZE.search(text)
+          try:
+              return int(float(m.group(1).replace(",", ".")) * 1024 ** (" KMGT".index(m.group(2).upper()))) if m else None
+          except ValueError:
+              return None
+
+
+      def number(v):
+          return int(v) if isinstance(v, (int, float)) and v >= 0 else None
+
+
       def read(raw):
           """A source's answer as something that can be compared."""
           title = raw.get("title") or raw.get("description") or ""
           name = (raw.get("behaviorHints") or {}).get("filename") or ""
           everything = "\n".join((raw.get("name") or "", title, name))
+          # Most addons say these two only in their text, some in the description.
+          words = f"{title}\n{raw.get('description') or ''}"
+          seeds, size = number(raw.get("seeders")), number(raw.get("size")) or number((raw.get("behaviorHints") or {}).get("videoSize")) or said_size(words)
+          if seeds is None and SEEDS.search(words):
+              seeds = int(SEEDS.search(words).group(1))
           rank, quality = next(((r, q) for r, q, rx in QUALITIES if rx.search(everything)), (0, "SD"))
           sources = [s[8:] for s in raw.get("sources") or [] if isinstance(s, str) and s.startswith("tracker:")]
           return {
               "hash": raw.get("infoHash"), "url": raw.get("url"), "index": raw.get("fileIdx"), "file": name, "text": everything,
-              "title": (name or title.split("\n")[0])[:160], "rank": rank, "quality": quality, "seeders": raw.get("seeders"),
-              "size": raw.get("size"), "junk": bool(JUNK.search(everything)), "trackers": [t for t in sources if TRACKER.match(t)][:8],
-              "dubbed": bool(PORTUGUESE.search(everything) or (DUAL.search(everything) and not FOREIGN.search(everything))),
+              "title": (name or title.split("\n")[0])[:160], "rank": rank, "quality": quality, "seeders": seeds,
+              "size": size, "junk": bool(JUNK.search(everything)), "trackers": [t for t in sources if TRACKER.match(t)][:16],
+              "dubbed": bool(PORTUGUESE.search(everything) or (DUAL.search(everything) and not FOREIGN.search(beyond(everything)) and not ANIME.search(everything))),
           }
 
 
       def key(o):
           return o["hash"] or o["url"]
+
+
+      def pick_of(o):
+          """A short name for one release. Not its address, which may hold somebody's key."""
+          return hashlib.sha256(f"{key(o)}:{o['index']}".encode()).hexdigest()[:16]
+
+
+      def offered(streams, want, dubbed, quality, device, light):
+          """Every release this device can open, best first, for a person to choose from."""
+          movie, best = want["type"] == "movie", {}
+          got = [o for o in map(read, streams) if key(o) and (o["seeders"] is None or o["seeders"] > 0)]
+          for o in sorted(got, key=lambda o: -score(o, dubbed, quality, device, movie) - lightness(o, light, movie)):
+              if not o["junk"] and not any(rx.search(o["text"]) for rx in CANNOT.get(device, ())):
+                  best.setdefault(pick_of(o), o)
+          return [{"pick": k, "title": o["title"], "quality": o["quality"], "dubbed": o["dubbed"], "languages": languages(o["text"], o["dubbed"]),
+                   "size": o["size"] if movie or o["index"] is not None or not o["hash"] else None, "seeders": o["seeders"]} for k, o in list(best.items())[:150]]
+
+
+      def alike(streams, ref, size):
+          """Other torrents that may hold the very same file: they say the same size, give or take how it was rounded."""
+          got = [o for o in map(read, streams) if o["hash"] and o["hash"].lower() != ref and o["size"] and abs(o["size"] - size) < size * 0.02 and o["seeders"] != 0]
+          return sorted({o["hash"]: o for o in got}.values(), key=lambda o: -(o["seeders"] or 0))[:6]
 
 
       def score(o, dubbed, quality, device, movie, failed=()):
@@ -2476,8 +2657,9 @@ configs:
       class Torrents:
           """TorrServer, as far as the race needs it."""
 
-          def __init__(self, host, port):
-              self.host, self.port, self.known = host, port, {}
+          def __init__(self, host, port, learn=lambda link, stats: None):
+              self.host, self.port, self.known, self.learn = host, port, {}, learn
+              self.grains = {}
 
           def path(self, link, name="", **more):
               q = "&".join([f"link={urllib.parse.quote(link, safe='')}"] + [k if v is True else f"{k}={v}" for k, v in more.items()])
@@ -2498,6 +2680,7 @@ configs:
                       stats = (json.loads(body) if res.status == 200 else {}).get("file_stats") or []
                       found = [{"id": f["id"], "path": f["path"], "length": f.get("length") or 0} for f in stats if "id" in f and "path" in f]
                       if found:
+                          self.learn(self.link(o), found)
                           if len(self.known) > 500:
                               self.known.clear()
                           self.known[o["hash"]] = found
@@ -2508,6 +2691,40 @@ configs:
                       conn.close()
                   time.sleep(0.2)
               return []
+
+          def ahead(self, ref):
+              """How many bytes are ready from where the player reads on; None when nobody reads."""
+              conn = http.client.HTTPConnection(self.host, self.port, timeout=3)
+              try:
+                  conn.request("POST", "/cache", json.dumps({"action": "get", "hash": ref}), {"Content-Type": "application/json"})
+                  got = json.loads(conn.getresponse().read(8 << 20) or b"{}")
+                  pieces, size, least = got.get("Pieces") or {}, got.get("PiecesLength") or 0, None
+                  if size:
+                      self.grains[ref] = size
+                  for r in got.get("Readers") or []:
+                      n = r["Reader"]
+                      while (pieces.get(str(n)) or {}).get("Completed"):
+                          n += 1
+                      least = min(n - r["Reader"], least if least is not None else n)
+                  return None if least is None else least * size
+              except (OSError, ValueError, KeyError, TypeError, AttributeError, http.client.HTTPException):
+                  return None
+              finally:
+                  conn.close()
+
+          def grain(self, ref):
+              return self.grains.get(ref)
+
+          def speed(self, ref):
+              """Bytes a second coming from its people right now."""
+              conn = http.client.HTTPConnection(self.host, self.port, timeout=3)
+              try:
+                  conn.request("POST", "/torrents", json.dumps({"action": "get", "hash": ref}), {"Content-Type": "application/json"})
+                  return float(json.loads(conn.getresponse().read(8 << 20) or b"{}").get("download_speed") or 0)
+              except (OSError, ValueError, TypeError, AttributeError, http.client.HTTPException):
+                  return None
+              finally:
+                  conn.close()
 
           def pull(self, path, start, size, stop, on_bytes=lambda n: None):
               conn = http.client.HTTPConnection(self.host, self.port, timeout=RACE_SECONDS)
@@ -2535,8 +2752,8 @@ configs:
       class Play:
           """One title being got ready. Asked for again, it carries on from where it was."""
 
-          def __init__(self, search, torrents, want, dubbed, quality, device, failed, at, light=0):
-              self.light = light
+          def __init__(self, search, torrents, want, dubbed, quality, device, failed, at, light=0, pick=""):
+              self.light, self.pick = light, pick
               self.search, self.ts, self.want = search, torrents, want
               self.dubbed, self.quality, self.device, self.failed, self.at = dubbed, quality, device, failed, at
               self.started = self.used = time.monotonic()
@@ -2562,6 +2779,8 @@ configs:
 
           def options(self):
               """The good ones, without waiting for the slowest source once there is enough to run with."""
+              if self.pick:
+                  return self.picked()
               after, got = 0, []
               while True:
                   streams, done = self.search.answer(0.5, after)
@@ -2578,6 +2797,18 @@ configs:
               for o in sorted(got, key=lambda o: -score(o, self.dubbed, self.quality, self.device, movie, self.failed) - lightness(o, self.light, movie)):
                   best.setdefault(key(o), o)
               return [o for o in best.values() if key(o) not in self.failed][:RUNNERS]
+
+          def picked(self):
+              """The one a person chose, as soon as its source answers."""
+              after, done = 0, False
+              while not done:
+                  streams, done = self.search.answer(0.5, after)
+                  after = len(streams)
+                  for o in map(read, streams):
+                      if key(o) and pick_of(o) == self.pick:
+                          self.found, self.dubbed = 1, False   # nothing else to wait for
+                          return [o]
+              return []
 
           def work(self):
               try:
@@ -2713,8 +2944,8 @@ configs:
           def __init__(self, torrents):
               self.torrents, self.lock, self.all = torrents, threading.Lock(), {}
 
-          def get(self, who, search, want, dubbed, quality, device, failed, at, light=0):
-              k = (want["type"], want["id"], want["season"], want["episode"], dubbed, quality, device, tuple(sorted(failed)), light)
+          def get(self, who, search, want, dubbed, quality, device, failed, at, light=0, pick=""):
+              k = (want["type"], want["id"], want["season"], want["episode"], dubbed, quality, device, tuple(sorted(failed)), light, pick)
               now = time.monotonic()
               with self.lock:
                   for old in [x for x, p in self.all.items() if now - p.used > 300]:
@@ -2723,8 +2954,346 @@ configs:
                   if p is None or (p.done and not p.result and now - p.started > 20):
                       if len(self.all) >= 40:
                           del self.all[min(self.all, key=lambda x: self.all[x].used)]
-                      p = self.all[k] = Play(search(want), self.torrents, want, dubbed, quality, device, failed, at, light)
+                      p = self.all[k] = Play(search(want), self.torrents, want, dubbed, quality, device, failed, at, light, pick)
                   return p
+  gemeos_py:
+    content: |
+      """The same file in more than one torrent, used as one.
+
+      People publish the same film again and again: another name, another tracker,
+      the very same bytes. Each of those torrents has people of its own. A reader
+      that runs dry here goes on from a twin, at the byte where it was, and the
+      player never knows. And when each comes slower than would do, they take turns:
+      while one is read, the other is already fetching a stretch further on, so that
+      their speeds add up. Same idea as BiglyBT's swarm merging.
+
+      Twins are found by their exact size, as the devices ask what is inside each
+      torrent, and looked for among the search results when the first one is slow. A
+      size is not a proof, so before a byte of a twin is passed on, what it says
+      of the last bytes already sent has to be the same as what was sent.
+      """
+      import http.client
+      import re
+      import select
+      import socket
+      import threading
+      import time
+      import urllib.parse
+
+      REF = re.compile(r"(?:btih:)?([0-9a-fA-F]{40})")
+      OVERLAP = 64 << 10        # what a twin has to know by heart
+      SMALLEST = 50 << 20       # below this two files may well share a size by chance
+      PATIENCE = 2.5            # seconds without a byte before the twins are asked
+      AGAIN = 6.0
+      LOOK = 4.0                # seconds over which the speed is judged
+      STRETCH = 4 << 20         # how far ahead the other one works, at least
+      HEADWAY = 3.0             # and in seconds of work
+      PROBE = 3.0               # seconds between looks at who is faster
+      MEMORY = 4 << 20          # of what was sent, to check the others by
+
+
+      def ref_of(link):
+          m = REF.search(link or "")
+          return m.group(1).lower() if m else None
+
+
+      class Twins:
+          def __init__(self):
+              self.lock, self.sizes, self.files = threading.Lock(), {}, {}
+
+          def learn(self, link, stats):
+              """What a torrent has inside, as TorrServer tells it."""
+              ref = ref_of(link)
+              if not ref or not isinstance(stats, list):
+                  return
+              with self.lock:
+                  if len(self.files) > 5000:
+                      self.sizes.clear()
+                      self.files.clear()
+                  for f in stats:
+                      size, number = f.get("length") or 0, f.get("id")
+                      if size < SMALLEST or not isinstance(number, int):
+                          continue
+                      self.files[(ref, number)] = size
+                      self.sizes.setdefault(size, {})[(ref, number)] = link
+
+          def size(self, link, number):
+              with self.lock:
+                  return self.files.get((ref_of(link), number))
+
+          def of(self, link, number):
+              """Where else this file is: [(link, number)]."""
+              with self.lock:
+                  me = (ref_of(link), number)
+                  size = self.files.get(me)
+                  return [(l, k[1]) for k, l in self.sizes.get(size, {}).items() if k[0] != me[0]][:3]
+
+
+      class Stream:
+          """One request to TorrServer, read as it comes."""
+
+          def __init__(self, link, at, conn, sock, res=None):
+              self.link, self.ref, self.at = link, ref_of(link), at
+              self.conn, self.sock, self.res = conn, sock, res
+
+          @classmethod
+          def ask(cls, host, port, link, number, at, end):
+              conn = http.client.HTTPConnection(host, port, timeout=120)
+              conn.request("GET", f"/stream/x?link={urllib.parse.quote(link, safe='')}&index={number}&play", headers={"Range": f"bytes={at}-{end}"})
+              return cls(link, at, conn, conn.sock)
+
+          def read(self):
+              """What there is, called once the socket has something: b"" at the end, None when it was not the film yet."""
+              try:
+                  if self.res is None:
+                      self.res = self.conn.getresponse()
+                      if self.res.status != 206:
+                          return b""
+                      # The answer may have come before its first bytes, or have them in hand, where no poll sees them.
+                      self.sock.settimeout(0)
+                      ready = self.res.fp.peek(1)
+                      self.sock.settimeout(120)
+                      if not ready:
+                          return None
+                  data = self.res.read1(1 << 18)
+              except (OSError, ValueError, http.client.HTTPException):
+                  return b""
+              self.at += len(data)
+              return data
+
+          def let_go(self):
+              """Wakes whoever is reading it."""
+              try:
+                  self.sock.shutdown(socket.SHUT_RDWR)
+              except OSError:
+                  pass
+
+
+      class Blind:
+          """What TorrServer knows of each torrent, for when there is nobody to ask."""
+
+          def ahead(self, ref):
+              """Bytes ready from where it is being read."""
+
+          def speed(self, ref):
+              """Bytes a second coming from its people."""
+
+          def grain(self, ref):
+              """The size of its pieces."""
+
+
+      class Merged:
+          """
+          The body of an answer, from whoever has the next byte. It begins as the
+          plain answer [first]; getheader and read1 are all the relay asks of it.
+          """
+
+          def __init__(self, twins, host, port, number, first, end, log=lambda s: None, enough=0, eyes=Blind(), seek=None):
+              self.twins, self.host, self.port, self.end, self.log = twins, host, port, end, log
+              self.enough, self.eyes = enough, eyes          # bytes a second
+              self.seek = seek                               # looks for more twins, by itself, once this one proves too little
+              self.home = (first.link, number)
+              self.now, self.at, self.getheader = first, first.at, first.res.getheader
+              first.number, self.cut = number, False         # cut: asked only up to the meeting point
+              self.paces = {}                                # what each was seen to do, and when
+              self.right = {first.ref: 2}                    # how many times each proved to be the same file
+              self.lead, self.meet = None, 0                 # the one at work further on, and where it may take over
+              self.bad, self.tail, self.asked, self.probed, self.swaps = set(), bytearray(), 0.0, 0.0, 0
+              self.fresh, self.gone, self.lock = True, False, threading.Lock()
+              self.begun, self.waited, self.came, self.slow, self.rate = time.monotonic(), 0.0, 0, False, 0
+
+          def sent(self, data):
+              self.at += len(data)
+              self.tail += data
+              if len(self.tail) > 2 * MEMORY:
+                  del self.tail[:-MEMORY]
+              return data
+
+          def judge(self, waited, n):
+              """Slow is when it is this side that waits, and what comes is not enough. A full player is not slow."""
+              self.waited += waited
+              self.came += n
+              spent = time.monotonic() - self.begun
+              if spent >= LOOK:
+                  self.rate = self.came / spent
+                  self.slow = self.waited > spent * 0.6 and self.came < self.enough * spent
+                  self.begun, self.waited, self.came = time.monotonic(), 0.0, 0
+
+          def drop_lead(self):
+              if self.lead:
+                  self.lead.conn.close()
+              self.lead = None
+
+          def call(self, meet, who=None):
+              """Puts another one to work, to take over at [meet]. It begins a little before, at bytes that will be known by then."""
+              self.asked = self.probed = time.monotonic()
+              self.drop_lead()
+              if self.seek:
+                  threading.Thread(target=self.seek, args=self.home, daemon=True).start()
+                  self.seek = None
+              if meet >= self.end or meet - OVERLAP < self.at - len(self.tail):
+                  return
+              all_ = [self.home] + self.twins.of(*self.home)
+              # In turns, so that a third one has its chance too.
+              k = next((i for i, (link, _) in enumerate(all_) if ref_of(link) == self.now.ref), 0)
+              for link, number in all_[k + 1:] + all_[:k]:
+                  ref = ref_of(link)
+                  if ref in self.bad or (who and ref != who) or (meet > self.at and self.crawls(ref)):
+                      continue
+                  grain, at = self.eyes.grain(ref), meet
+                  if grain and at > self.at:
+                      at = -(-at // grain) * grain    # a piece begun halfway is a piece fetched twice
+                  with self.lock:
+                      if self.gone:
+                          return
+                      try:
+                          # One that got it right twice is known to be the same.
+                          self.lead, self.meet = self.ask(link, number, at - (0 if self.right.get(ref, 0) >= 2 else OVERLAP), self.end), at
+                      except (OSError, http.client.HTTPException):
+                          continue
+                  if self.slow and at < self.end:
+                      self.renew(at - 1)
+                  return
+              if len(all_) == 1:
+                  self.asked -= AGAIN * 2 / 3   # they are being looked for: soon there may be one
+
+          def ask(self, link, number, at, end):
+              got = Stream.ask(self.host, self.port, link, number, at, end)
+              got.number = number
+              return got
+
+          def renew(self, end):
+              """
+              Asks the one being read again, up to [end] and no further: TorrServer
+              goes on fetching the piece a reader waits for even after the reader
+              left, so one that stops past the meeting point does the other's work.
+              """
+              with self.lock:
+                  if self.gone:
+                      return False
+                  try:
+                      fresh = self.ask(self.now.link, self.now.number, self.at, end)
+                  except (OSError, http.client.HTTPException):
+                      return False
+                  self.now.conn.close()
+                  self.now, self.cut = fresh, end < self.end
+              return True
+
+          def look(self, *refs):
+              for ref in refs:
+                  speed = self.eyes.speed(ref)
+                  if speed is not None:
+                      self.paces[ref] = speed, time.monotonic()
+              return [self.paces.get(ref, (None, 0))[0] for ref in refs]
+
+          def crawls(self, ref):
+              """Next to the one being read it is so slow that its stretch would be waited for."""
+              speed, when = self.paces.get(ref, (None, 0))
+              return speed is not None and time.monotonic() - when < 60 and speed < self.paces.get(self.now.ref, (0, 0))[0] / 4
+
+          def further(self, ref):
+              """How far on the next one starts: past what this one has ready, and past the piece it is busy with."""
+              # What its people bring, and not what came just now, which may have been waiting.
+              speed = self.paces.get(ref, (None, 0))[0] or self.rate
+              return self.at + (self.eyes.ahead(ref) or 0) + max(min(int(speed * HEADWAY), STRETCH * 8), STRETCH, self.eyes.grain(ref) or 0)
+
+          def probe(self):
+              """The one at work further on may turn out the better of the two: then it is wanted here, now. What it did there stays done."""
+              self.probed = time.monotonic()
+              mine, its = self.look(self.now.ref, self.lead.ref)
+              if mine is not None and its and its > 2 * mine and (self.meet - self.at) > 3 * max(self.rate, 1):
+                  self.call(self.at, self.lead.ref)
+
+          def hop(self):
+              """Reads the lead, now that its place has come. What is new in it, b"" while it is still on known bytes, None when it is of no use."""
+              data = self.lead.read()
+              if data is None:
+                  return b""
+              start = self.lead.at - len(data)
+              back = self.at - start                  # how much of what was sent it begins with
+              old = data[:max(back, 0)]
+              known = len(self.tail) - back
+              if not data or known < 0 or old != self.tail[known:known + len(old)]:
+                  if data and known >= 0:
+                      self.bad.add(self.lead.ref)
+                      self.log(f"gemeos: {self.lead.ref[:8]} tem o mesmo tamanho e outro conteudo")
+                  self.drop_lead()
+                  return None
+              if len(data) == len(old):
+                  return b""
+              if not self.swaps:
+                  self.log(f"gemeos: {self.now.ref[:8]} vem devagar, soma com {self.lead.ref[:8]}")
+              self.right[self.lead.ref] = self.right.get(self.lead.ref, 0) + 1
+              self.look(self.now.ref, self.lead.ref)
+              before, self.now, self.lead, self.swaps, self.cut = self.now, self.lead, None, self.swaps + 1, False
+              before.conn.close()
+              self.sent(data[len(old):])
+              # And the other goes on to what comes after all this one has ready.
+              self.call(self.further(self.now.ref))
+              return data[len(old):]
+
+          def read1(self, _=0):
+              # The first bytes may already be inside the response, where no poll sees them.
+              if self.fresh:
+                  self.fresh = False
+                  return self.sent(self.now.read())
+              since, alive = time.monotonic(), self.now.sock.fileno() >= 0
+              while not self.gone and self.at <= self.end:
+                  t = time.monotonic()
+                  idle = t - since
+                  here = self.lead is not None and self.at >= self.meet
+                  if here and t - self.asked > AGAIN and self.at - self.lead.at > OVERLAP and alive and idle < PATIENCE:
+                      # Side by side, and no faster than this one: it does more good further on.
+                      self.call(self.further(self.now.ref), self.lead.ref)
+                      continue
+                  if (idle > PATIENCE or not alive) and not here and t - self.asked > (AGAIN if alive else 0.5):
+                      self.call(self.at)
+                      continue
+                  if self.slow and not self.lead and t - self.asked > AGAIN:
+                      self.call(self.further(self.now.ref))
+                      continue
+                  if self.lead and not here and t - self.probed > PROBE:
+                      self.probe()
+                      continue
+                  if not alive and self.cut and (not self.lead or idle > PATIENCE):
+                      # It did its part and the other one is not there: it goes on by itself.
+                      alive = self.renew(self.end)
+                  socks = ([self.now.sock] if alive else []) + ([self.lead.sock] if here else [])
+                  if not socks:
+                      if not alive and not self.twins.of(*self.home) or idle > 30:
+                          break
+                      time.sleep(0.05)
+                      continue
+                  ready = select.select(socks, [], [], 0.3)[0]
+                  if here and self.lead.sock in ready:
+                      data = self.hop()
+                      if data:
+                          return data
+                      if self.now.sock not in ready:
+                          continue
+                  if alive and self.now.sock in ready:
+                      data = self.now.read()
+                      if data is None:
+                          continue
+                      if not data:
+                          alive = False
+                          self.now.conn.close()
+                          continue
+                      self.judge(time.monotonic() - since, len(data))
+                      return self.sent(data)
+              return b""
+
+          def shutdown(self, _how=None):
+              """The player let go."""
+              with self.lock:
+                  self.gone = True
+                  for s in filter(None, (self.now, self.lead)):
+                      s.let_go()
+
+          def close(self):
+              self.shutdown()
+              for s in filter(None, (self.now, self.lead)):
+                  s.conn.close()
   tela_py:
     content: |
       """The juntos screens for TVs and browsers with no app of their own, and what they show.
@@ -3342,6 +3911,7 @@ configs:
       MOST_INDEX = 48 << 20
       KEEP_BYTES = 700 << 20      # on disk, all films together
       AHEAD_BYTES = 600 << 20     # what one film may fetch before anybody asks
+      PLENTY = 60 << 20           # ready ahead of the player before any of that is fetched
       HDR_NAME = re.compile(r"\bhdr(?:10)?\b|hdr10|dolby.?vision|\bdv\b", re.I)
       NAME = re.compile(r"^([0-9a-f]{40}-\d{1,5})(?:/(\d{1,5})\.jpg)?$$")
 
@@ -3719,7 +4289,7 @@ configs:
               self.have, self.bad, self.doing = set(), {}, set()
               self.wants, self.focus = {}, 0
               self.at, self.calm, self.used, self.spent = 0, 0.0, time.monotonic(), 0
-              self.size = 0
+              self.size = self.cost = 0
 
           def count(self):
               return int(self.index["duration"] // STEP) + 1 if self.index else 0
@@ -3888,7 +4458,8 @@ configs:
               for f in sorted((f for f in self.films.values() if f.state == "ready" and f.calm > now), key=lambda f: -f.used):
                   for n, cheap in self.ahead(f):
                       if 0 <= n < f.count() and n not in f.have and n not in f.bad and (cheap or f.spent + piece(f) < AHEAD_BYTES):
-                          f.spent += 0 if cheap else piece(f)
+                          f.cost = 0 if cheap else piece(f)
+                          f.spent += f.cost
                           return f, n
               return None
 
@@ -3906,6 +4477,12 @@ configs:
                       film, n = job
                       film.doing.add(n)
                   ok = False
+                  if film.calm and n not in film.wants and not self.plenty(film):
+                      # The film itself comes first: what the player has in hand says nothing of what the people sending can keep up.
+                      with self.cond:
+                          film.doing.discard(n)
+                          film.calm, film.spent = 0, film.spent - film.cost
+                      continue
                   try:
                       ok = self.one(film, n)
                   except (Unfit, OSError, ValueError, IndexError, struct.error, http.client.HTTPException) as exc:
@@ -3919,6 +4496,10 @@ configs:
                           film.bad[n] = film.bad.get(n, 0) + 1
                       self.cond.notify_all()
                   idle = time.monotonic()
+
+          def plenty(self, film):
+              ready = getattr(self.ts, "ahead", lambda ref: None)(film.key[:40])
+              return ready is None or ready >= min(PLENTY, film.size // 20)
 
           def one(self, film, n):
               k = film.frame(n)
@@ -4752,3 +5333,225 @@ configs:
       <path d="M13.720,18.85a0.33,0.33 0,1 1,0.66 0a0.33,0.33 0,1 1,-0.66 0z M18.120,18.85a0.33,0.33 0,1 1,0.66 0a0.33,0.33 0,1 1,-0.66 0z" fill="#FFFFFF" fill-opacity="1"/>
       </g>
       </svg>
+  porta_py:
+    content: |
+      """Asks the house's router to let other peers call in: UPnP, then NAT-PMP.
+
+          porta.py <port> <folder>
+
+      A torrent client nobody can call only ever meets the people whose own routers
+      are open, and in a small swarm that is often nobody. The port leads to
+      TorrServer's BitTorrent side and to nothing else. It is asked for two hours at
+      a time and renewed, so it closes by itself once the app is gone. What came of it goes to
+      <folder>/estado.json, for the server to tell.
+
+      state: open     the router did it
+             shared   it did, but its own address is not on the internet (CGNAT)
+             refused  there is a router that takes such requests and said no
+             closed   nothing answered: UPnP is off, or the port is opened by hand
+      """
+      import ipaddress
+      import json
+      import os
+      import re
+      import signal
+      import socket
+      import struct
+      import sys
+      import time
+      import urllib.error
+      import urllib.parse
+      import urllib.request
+
+      LEASE = 7200
+      EVERY = 1500
+      KINDS = ("urn:schemas-upnp-org:device:InternetGatewayDevice:1", "urn:schemas-upnp-org:device:InternetGatewayDevice:2",
+               "urn:schemas-upnp-org:service:WANIPConnection:1", "urn:schemas-upnp-org:service:WANIPConnection:2")
+      # The router is on this very network: no proxy, and it does not send anybody elsewhere.
+      class Stay(urllib.request.HTTPRedirectHandler):
+          def redirect_request(self, *_):
+              return None
+
+
+      near = urllib.request.build_opener(urllib.request.ProxyHandler({}), Stay)
+
+
+      def at_home(host):
+          try:
+              return ipaddress.ip_address(host).is_private
+          except ValueError:
+              return False
+
+
+      def routers(wait=3.0, group=("239.255.255.250", 1900)):
+          """The description addresses of whoever says it is a gateway."""
+          found = []
+          with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+              s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+              for _ in range(2):
+                  for kind in KINDS:
+                      s.sendto(f'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 2\r\nST: {kind}\r\n\r\n'.encode(), group)
+              until = time.monotonic() + wait
+              while (left := until - time.monotonic()) > 0:
+                  s.settimeout(left)
+                  try:
+                      data, who = s.recvfrom(4096)
+                  except OSError:
+                      break
+                  m = re.search(rb"(?im)^location:\s*(http://\S+)", data)
+                  url = m and m.group(1).decode("latin-1")
+                  # Only what is in the house, and only the one that answered.
+                  if url and urllib.parse.urlsplit(url).hostname == who[0] and at_home(who[0]) and url not in found:
+                      found.append(url)
+          return found[:4]
+
+
+      def control(url):
+          """Where the router takes orders about its connection: (address, service)."""
+          with near.open(url, timeout=5) as r:
+              text = r.read(1 << 18).decode("utf-8", "replace")
+          for block in re.findall(r"<service>(.*?)</service>", text, re.S | re.I):
+              kind = re.search(r"<serviceType>\s*(urn:schemas-upnp-org:service:WAN(?:IP|PPP)Connection:\d)\s*<", block, re.I)
+              path = re.search(r"<controlURL>\s*([^<\s]+)\s*<", block, re.I)
+              if kind and path:
+                  full = urllib.parse.urljoin(url, path.group(1))
+                  if urllib.parse.urlsplit(full).hostname == urllib.parse.urlsplit(url).hostname:
+                      yield full, kind.group(1)
+
+
+      def order(where, name, args=()):
+          """One order to the router; its answer, or the number of its error."""
+          url, kind = where
+          body = "".join(f"<{k}>{v}</{k}>" for k, v in args)
+          data = ('<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+                  f'<s:Body><u:{name} xmlns:u="{kind}">{body}</u:{name}></s:Body></s:Envelope>').encode()
+          req = urllib.request.Request(url, data, {"Content-Type": 'text/xml; charset="utf-8"', "SOAPAction": f'"{kind}#{name}"'})
+          try:
+              with near.open(req, timeout=8) as r:
+                  return r.read(1 << 16).decode("utf-8", "replace"), 0
+          except urllib.error.HTTPError as e:
+              m = re.search(r"<errorCode>\s*(\d+)", e.read(1 << 16).decode("utf-8", "replace"))
+              return "", int(m.group(1)) if m else e.code
+
+
+      def me_to(host):
+          with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+              s.connect((host, 9))
+              return s.getsockname()[0]
+
+
+      def outer(address):
+          try:
+              ip = ipaddress.ip_address(address)
+          except ValueError:
+              return None
+          return "open" if ip.is_global else "shared"
+
+
+      def upnp(port, group=("239.255.255.250", 1900)):
+          """(state, how to undo it)"""
+          said_no = 0
+          for url in routers(group=group):
+              try:
+                  places = list(control(url))
+                  me = me_to(urllib.parse.urlsplit(url).hostname)
+              except (OSError, ValueError):
+                  continue
+              for where in places:
+                  done = 0
+                  for proto in ("TCP", "UDP"):
+                      args = [("NewRemoteHost", ""), ("NewExternalPort", port), ("NewProtocol", proto), ("NewInternalPort", port),
+                              ("NewInternalClient", me), ("NewEnabled", 1), ("NewPortMappingDescription", "juntos"), ("NewLeaseDuration", LEASE)]
+                      try:
+                          _, error = order(where, "AddPortMapping", args)
+                          if error == 725:   # this one only knows how to open for good
+                              _, error = order(where, "AddPortMapping", args[:-1] + [("NewLeaseDuration", 0)])
+                      except (OSError, ValueError):
+                          error = -1
+                      done += not error
+                      said_no = said_no or error
+                  if done:
+                      try:
+                          text, _ = order(where, "GetExternalIPAddress")
+                      except (OSError, ValueError):
+                          text = ""
+                      m = re.search(r"<NewExternalIPAddress>\s*([\d.]+)", text)
+                      return (m and outer(m.group(1))) or "open", 0, lambda: [order(where, "DeletePortMapping", [("NewRemoteHost", ""), ("NewExternalPort", port), ("NewProtocol", p)]) for p in ("TCP", "UDP")]
+          return ("refused" if said_no else "closed"), said_no, None
+
+
+      def gateway():
+          with open("/proc/net/route", encoding="ascii") as f:
+              for line in f:
+                  p = line.split()
+                  if len(p) > 3 and p[1] == "00000000" and int(p[3], 16) & 2:
+                      return socket.inet_ntoa(struct.pack("<I", int(p[2], 16)))
+          return None
+
+
+      def natpmp(port, host, where=5351, lease=LEASE):
+          """The older and smaller way of asking the same."""
+          def ask(data, size):
+              for wait in (0.5, 1, 2):
+                  s.settimeout(wait)
+                  s.send(data)
+                  try:
+                      got = s.recv(64)
+                  except OSError:
+                      continue
+                  if len(got) >= size and got[1] == data[1] + 128:
+                      return got if got[2:4] == b"\0\0" else None
+              return None
+          if not host or not at_home(host):
+              return "closed"
+          with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+              s.connect((host, where))
+              ip = ask(b"\0\0", 12)
+              if not ip:
+                  return "closed"
+              done = [bool(got) and struct.unpack(">H", got[10:12])[0] == port
+                      for got in (ask(struct.pack(">BBHHHI", 0, op, 0, port, port, lease), 16) for op in (2, 1))]
+              return outer(socket.inet_ntoa(ip[8:12])) if any(done) else "refused"
+
+
+      def once(port):
+          state, error, undo = upnp(port)
+          if state in ("closed", "refused"):
+              host = gateway()
+              other = natpmp(port, host)
+              if other in ("open", "shared"):
+                  return other, 0, lambda: natpmp(port, host, lease=0)
+          return state, error, undo
+
+
+      def main():
+          port, folder = int(sys.argv[1]), sys.argv[2]
+          undo = None
+
+          def leave(*_):
+              if undo:
+                  try:
+                      undo()
+                  except (OSError, ValueError):
+                      pass
+              sys.exit(0)
+
+          signal.signal(signal.SIGTERM, leave)
+          last = None
+          while True:
+              try:
+                  state, error, undo = once(port)
+              except (OSError, ValueError) as exc:
+                  state, error, undo = "closed", repr(exc), None
+              if state != last:
+                  print(f"porta {port}: {state} {error or ''}", flush=True)
+                  last = state
+              part = os.path.join(folder, "estado.tmp")
+              with open(part, "w", encoding="utf-8") as f:
+                  json.dump({"state": state, "error": error, "port": port, "at": time.time()}, f)
+              os.replace(part, os.path.join(folder, "estado.json"))
+              time.sleep(EVERY)
+
+
+      if __name__ == "__main__":
+          main()

@@ -4,6 +4,7 @@ The phone and the Android TV run this race on their own; a Samsung, a Roku or a
 Switch asks here and gets one address that is already sending video. Same rules
 as Starter.kt and Sources.kt of the Android app.
 """
+import hashlib
 import http.client
 import json
 import math
@@ -16,12 +17,33 @@ import urllib.request
 PORTUGUESE = re.compile(r"dublad|nacional|pt-?br|portugu|🇧🇷", re.I)
 DUAL = re.compile(r"\bdual\b|\bdub\b", re.I)
 FOREIGN = re.compile(r"hindi|tamil|telugu|japan|\bjap\b|korean|\bkor\b|chinese|russian|\brus\b|\bita\b|italian|french|german|"
-                     r"spanish|castellano|latino|🇮🇳|🇷🇺|🇮🇹|🇫🇷|🇩🇪|🇪🇸|🇲🇽|🇯🇵|anime|subsplease", re.I)
+                     r"spanish|castellano|latino|🇮🇳|🇷🇺|🇮🇹|🇫🇷|🇩🇪|🇪🇸|🇲🇽|🇯🇵", re.I)
+ANIME = re.compile(r"anime|subsplease", re.I)
 JUNK = re.compile(r"\b(?:hd-?cam|cam-?rip|cam|hd-?ts|telesync|telecine|hd-?tc|ts-?rip|screener|dvdscr|trailer)\b", re.I)
 VIDEO = re.compile(r"\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts|wmv|mpg)$", re.I)
 QUALITIES = ((4, "4K", re.compile(r"2160p|\b4k\b|uhd", re.I)), (3, "1080p", re.compile(r"1080p|fhd", re.I)),
              (2, "720p", re.compile(r"720p|\bhd\b", re.I)), (1, "480p", re.compile(r"480p|\bsd\b|dvdrip", re.I)))
 TRACKER = re.compile(r"^(?:udp|https?)://[\w.:/-]+$")
+
+# The languages a release says it has. Same list as Sources.kt.
+LANGUAGES = (
+    ("en", re.compile(r"🇬🇧|🇺🇸|\b(?:english|eng)\b(?![ ._-]*subs?)", re.I)), ("es", re.compile(r"🇪🇸|🇲🇽|\b(?:spanish|castellano|latino|espa[nñ]ol)\b", re.I)),
+    ("fr", re.compile(r"🇫🇷|\b(?:true)?french\b|\bvff\b", re.I)), ("it", re.compile(r"🇮🇹|\bitalian\b|\bita\b", re.I)),
+    ("de", re.compile(r"🇩🇪|\bgerman\b", re.I)), ("ja", re.compile(r"🇯🇵|\bjapanese\b|\bjap\b", re.I)), ("ko", re.compile(r"🇰🇷|\bkorean\b|\bkor\b", re.I)),
+    ("zh", re.compile(r"🇨🇳|🇹🇼|\bchinese\b", re.I)), ("hi", re.compile(r"🇮🇳|\b(?:hindi|tamil|telugu)\b", re.I)), ("ru", re.compile(r"🇷🇺|\brussian\b|\brus\b", re.I)),
+)
+NAMED = re.compile(r"^.*?\b(?:(?:19|20)\d\d|S\d\d?(?:E\d+)?)\b", re.I)
+
+
+def beyond(text):
+    """What comes after the year or the episode of each line: before it stands the title, and "The Italian Job" is not in Italian."""
+    return "\n".join(NAMED.sub("", line) for line in text.split("\n"))
+
+
+def languages(text, dubbed):
+    said = beyond(text)
+    return (["pt"] if dubbed else []) + [k for k, rx in LANGUAGES if rx.search(said)]
+
 
 # What each device cannot open, by what release names say. A film that plays silent is no film.
 NO_DTS = re.compile(r"\bdts\b|dts-?hd|dts-?x|truehd", re.I)
@@ -42,23 +64,67 @@ TASTE = 2_500_000
 ENOUGH = 1.4
 
 
+SEEDS = re.compile(r"👤\s*(\d+)")
+SIZE = re.compile(r"💾\s*([\d.,]+)\s*([KMGT])i?B", re.I)
+
+
+def said_size(text):
+    """The size a source writes in words, "💾 2.9 GB"."""
+    m = SIZE.search(text)
+    try:
+        return int(float(m.group(1).replace(",", ".")) * 1024 ** (" KMGT".index(m.group(2).upper()))) if m else None
+    except ValueError:
+        return None
+
+
+def number(v):
+    return int(v) if isinstance(v, (int, float)) and v >= 0 else None
+
+
 def read(raw):
     """A source's answer as something that can be compared."""
     title = raw.get("title") or raw.get("description") or ""
     name = (raw.get("behaviorHints") or {}).get("filename") or ""
     everything = "\n".join((raw.get("name") or "", title, name))
+    # Most addons say these two only in their text, some in the description.
+    words = f"{title}\n{raw.get('description') or ''}"
+    seeds, size = number(raw.get("seeders")), number(raw.get("size")) or number((raw.get("behaviorHints") or {}).get("videoSize")) or said_size(words)
+    if seeds is None and SEEDS.search(words):
+        seeds = int(SEEDS.search(words).group(1))
     rank, quality = next(((r, q) for r, q, rx in QUALITIES if rx.search(everything)), (0, "SD"))
     sources = [s[8:] for s in raw.get("sources") or [] if isinstance(s, str) and s.startswith("tracker:")]
     return {
         "hash": raw.get("infoHash"), "url": raw.get("url"), "index": raw.get("fileIdx"), "file": name, "text": everything,
-        "title": (name or title.split("\n")[0])[:160], "rank": rank, "quality": quality, "seeders": raw.get("seeders"),
-        "size": raw.get("size"), "junk": bool(JUNK.search(everything)), "trackers": [t for t in sources if TRACKER.match(t)][:8],
-        "dubbed": bool(PORTUGUESE.search(everything) or (DUAL.search(everything) and not FOREIGN.search(everything))),
+        "title": (name or title.split("\n")[0])[:160], "rank": rank, "quality": quality, "seeders": seeds,
+        "size": size, "junk": bool(JUNK.search(everything)), "trackers": [t for t in sources if TRACKER.match(t)][:16],
+        "dubbed": bool(PORTUGUESE.search(everything) or (DUAL.search(everything) and not FOREIGN.search(beyond(everything)) and not ANIME.search(everything))),
     }
 
 
 def key(o):
     return o["hash"] or o["url"]
+
+
+def pick_of(o):
+    """A short name for one release. Not its address, which may hold somebody's key."""
+    return hashlib.sha256(f"{key(o)}:{o['index']}".encode()).hexdigest()[:16]
+
+
+def offered(streams, want, dubbed, quality, device, light):
+    """Every release this device can open, best first, for a person to choose from."""
+    movie, best = want["type"] == "movie", {}
+    got = [o for o in map(read, streams) if key(o) and (o["seeders"] is None or o["seeders"] > 0)]
+    for o in sorted(got, key=lambda o: -score(o, dubbed, quality, device, movie) - lightness(o, light, movie)):
+        if not o["junk"] and not any(rx.search(o["text"]) for rx in CANNOT.get(device, ())):
+            best.setdefault(pick_of(o), o)
+    return [{"pick": k, "title": o["title"], "quality": o["quality"], "dubbed": o["dubbed"], "languages": languages(o["text"], o["dubbed"]),
+             "size": o["size"] if movie or o["index"] is not None or not o["hash"] else None, "seeders": o["seeders"]} for k, o in list(best.items())[:150]]
+
+
+def alike(streams, ref, size):
+    """Other torrents that may hold the very same file: they say the same size, give or take how it was rounded."""
+    got = [o for o in map(read, streams) if o["hash"] and o["hash"].lower() != ref and o["size"] and abs(o["size"] - size) < size * 0.02 and o["seeders"] != 0]
+    return sorted({o["hash"]: o for o in got}.values(), key=lambda o: -(o["seeders"] or 0))[:6]
 
 
 def score(o, dubbed, quality, device, movie, failed=()):
@@ -134,8 +200,9 @@ def choose(files, name, index, season, episode):
 class Torrents:
     """TorrServer, as far as the race needs it."""
 
-    def __init__(self, host, port):
-        self.host, self.port, self.known = host, port, {}
+    def __init__(self, host, port, learn=lambda link, stats: None):
+        self.host, self.port, self.known, self.learn = host, port, {}, learn
+        self.grains = {}
 
     def path(self, link, name="", **more):
         q = "&".join([f"link={urllib.parse.quote(link, safe='')}"] + [k if v is True else f"{k}={v}" for k, v in more.items()])
@@ -156,6 +223,7 @@ class Torrents:
                 stats = (json.loads(body) if res.status == 200 else {}).get("file_stats") or []
                 found = [{"id": f["id"], "path": f["path"], "length": f.get("length") or 0} for f in stats if "id" in f and "path" in f]
                 if found:
+                    self.learn(self.link(o), found)
                     if len(self.known) > 500:
                         self.known.clear()
                     self.known[o["hash"]] = found
@@ -166,6 +234,40 @@ class Torrents:
                 conn.close()
             time.sleep(0.2)
         return []
+
+    def ahead(self, ref):
+        """How many bytes are ready from where the player reads on; None when nobody reads."""
+        conn = http.client.HTTPConnection(self.host, self.port, timeout=3)
+        try:
+            conn.request("POST", "/cache", json.dumps({"action": "get", "hash": ref}), {"Content-Type": "application/json"})
+            got = json.loads(conn.getresponse().read(8 << 20) or b"{}")
+            pieces, size, least = got.get("Pieces") or {}, got.get("PiecesLength") or 0, None
+            if size:
+                self.grains[ref] = size
+            for r in got.get("Readers") or []:
+                n = r["Reader"]
+                while (pieces.get(str(n)) or {}).get("Completed"):
+                    n += 1
+                least = min(n - r["Reader"], least if least is not None else n)
+            return None if least is None else least * size
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, http.client.HTTPException):
+            return None
+        finally:
+            conn.close()
+
+    def grain(self, ref):
+        return self.grains.get(ref)
+
+    def speed(self, ref):
+        """Bytes a second coming from its people right now."""
+        conn = http.client.HTTPConnection(self.host, self.port, timeout=3)
+        try:
+            conn.request("POST", "/torrents", json.dumps({"action": "get", "hash": ref}), {"Content-Type": "application/json"})
+            return float(json.loads(conn.getresponse().read(8 << 20) or b"{}").get("download_speed") or 0)
+        except (OSError, ValueError, TypeError, AttributeError, http.client.HTTPException):
+            return None
+        finally:
+            conn.close()
 
     def pull(self, path, start, size, stop, on_bytes=lambda n: None):
         conn = http.client.HTTPConnection(self.host, self.port, timeout=RACE_SECONDS)
@@ -193,8 +295,8 @@ class Torrents:
 class Play:
     """One title being got ready. Asked for again, it carries on from where it was."""
 
-    def __init__(self, search, torrents, want, dubbed, quality, device, failed, at, light=0):
-        self.light = light
+    def __init__(self, search, torrents, want, dubbed, quality, device, failed, at, light=0, pick=""):
+        self.light, self.pick = light, pick
         self.search, self.ts, self.want = search, torrents, want
         self.dubbed, self.quality, self.device, self.failed, self.at = dubbed, quality, device, failed, at
         self.started = self.used = time.monotonic()
@@ -220,6 +322,8 @@ class Play:
 
     def options(self):
         """The good ones, without waiting for the slowest source once there is enough to run with."""
+        if self.pick:
+            return self.picked()
         after, got = 0, []
         while True:
             streams, done = self.search.answer(0.5, after)
@@ -236,6 +340,18 @@ class Play:
         for o in sorted(got, key=lambda o: -score(o, self.dubbed, self.quality, self.device, movie, self.failed) - lightness(o, self.light, movie)):
             best.setdefault(key(o), o)
         return [o for o in best.values() if key(o) not in self.failed][:RUNNERS]
+
+    def picked(self):
+        """The one a person chose, as soon as its source answers."""
+        after, done = 0, False
+        while not done:
+            streams, done = self.search.answer(0.5, after)
+            after = len(streams)
+            for o in map(read, streams):
+                if key(o) and pick_of(o) == self.pick:
+                    self.found, self.dubbed = 1, False   # nothing else to wait for
+                    return [o]
+        return []
 
     def work(self):
         try:
@@ -371,8 +487,8 @@ class Plays:
     def __init__(self, torrents):
         self.torrents, self.lock, self.all = torrents, threading.Lock(), {}
 
-    def get(self, who, search, want, dubbed, quality, device, failed, at, light=0):
-        k = (want["type"], want["id"], want["season"], want["episode"], dubbed, quality, device, tuple(sorted(failed)), light)
+    def get(self, who, search, want, dubbed, quality, device, failed, at, light=0, pick=""):
+        k = (want["type"], want["id"], want["season"], want["episode"], dubbed, quality, device, tuple(sorted(failed)), light, pick)
         now = time.monotonic()
         with self.lock:
             for old in [x for x, p in self.all.items() if now - p.used > 300]:
@@ -381,5 +497,5 @@ class Plays:
             if p is None or (p.done and not p.result and now - p.started > 20):
                 if len(self.all) >= 40:
                     del self.all[min(self.all, key=lambda x: self.all[x].used)]
-                p = self.all[k] = Play(search(want), self.torrents, want, dubbed, quality, device, failed, at, light)
+                p = self.all[k] = Play(search(want), self.torrents, want, dubbed, quality, device, failed, at, light, pick)
             return p

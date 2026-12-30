@@ -26,6 +26,7 @@ MOST_FRAME = 10 << 20       # a key frame, with what lies between it and the sta
 MOST_INDEX = 48 << 20
 KEEP_BYTES = 700 << 20      # on disk, all films together
 AHEAD_BYTES = 600 << 20     # what one film may fetch before anybody asks
+PLENTY = 60 << 20           # ready ahead of the player before any of that is fetched
 HDR_NAME = re.compile(r"\bhdr(?:10)?\b|hdr10|dolby.?vision|\bdv\b", re.I)
 NAME = re.compile(r"^([0-9a-f]{40}-\d{1,5})(?:/(\d{1,5})\.jpg)?$")
 
@@ -403,7 +404,7 @@ class Film:
         self.have, self.bad, self.doing = set(), {}, set()
         self.wants, self.focus = {}, 0
         self.at, self.calm, self.used, self.spent = 0, 0.0, time.monotonic(), 0
-        self.size = 0
+        self.size = self.cost = 0
 
     def count(self):
         return int(self.index["duration"] // STEP) + 1 if self.index else 0
@@ -572,7 +573,8 @@ class Quadros:
         for f in sorted((f for f in self.films.values() if f.state == "ready" and f.calm > now), key=lambda f: -f.used):
             for n, cheap in self.ahead(f):
                 if 0 <= n < f.count() and n not in f.have and n not in f.bad and (cheap or f.spent + piece(f) < AHEAD_BYTES):
-                    f.spent += 0 if cheap else piece(f)
+                    f.cost = 0 if cheap else piece(f)
+                    f.spent += f.cost
                     return f, n
         return None
 
@@ -590,6 +592,12 @@ class Quadros:
                 film, n = job
                 film.doing.add(n)
             ok = False
+            if film.calm and n not in film.wants and not self.plenty(film):
+                # The film itself comes first: what the player has in hand says nothing of what the people sending can keep up.
+                with self.cond:
+                    film.doing.discard(n)
+                    film.calm, film.spent = 0, film.spent - film.cost
+                continue
             try:
                 ok = self.one(film, n)
             except (Unfit, OSError, ValueError, IndexError, struct.error, http.client.HTTPException) as exc:
@@ -603,6 +611,10 @@ class Quadros:
                     film.bad[n] = film.bad.get(n, 0) + 1
                 self.cond.notify_all()
             idle = time.monotonic()
+
+    def plenty(self, film):
+        ready = getattr(self.ts, "ahead", lambda ref: None)(film.key[:40])
+        return ready is None or ready >= min(PLENTY, film.size // 20)
 
     def one(self, film, n):
         k = film.frame(n)

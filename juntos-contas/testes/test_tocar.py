@@ -164,6 +164,25 @@ class Play(unittest.TestCase):
     def test_what_failed_is_not_offered_again(self):
         self.assertEqual(self.play("tt0000002", avoid=GOOD)["key"], DUB)
 
+    def test_a_person_chooses(self):
+        for ref in ("tt0000002", "tt0000001"):
+            q = {"type": "movie", "id": ref, "wait": 10}
+            while True:
+                status, r = call("GET", "/options?" + urllib.parse.urlencode(q), token=self.token)
+                self.assertEqual(status, 200, r)
+                if r["done"]:
+                    break
+                q["after"] = r["seen"]
+            if ref == "tt0000002":
+                dub = next(o for o in r["options"] if o["dubbed"])
+                self.assertEqual((dub["languages"], "url" in dub, len(dub["pick"])), (["pt"], False, 16))
+                self.assertEqual(self.play(ref, pick=dub["pick"], dubbed=0)["key"], DUB)
+        # Chosen, and it sends nothing: said so, instead of another one in its place.
+        bad = tocar.pick_of({"hash": DEAD, "url": None, "index": None})
+        r = self.play("tt0000001", pick=bad)
+        self.assertEqual((r["stage"], r["sources"]["why"]), ("none", "Essa fonte não mandou vídeo agora. Escolha outra."))
+        self.assertEqual(call("GET", "/options?type=movie&id=tt0000001")[0], 401)
+
     def test_nothing(self):
         self.assertEqual(self.play("tt0000005")["stage"], "none")
         self.assertEqual({k: v for k, v in self.play("tt0000005")["sources"].items() if k != "why"}, {"own": 1, "found": 0, "failed": []})
@@ -187,6 +206,26 @@ class Choosing(unittest.TestCase):
         files = [{"id": i, "path": f"S/Serie.S02E{i:02d}.1080p.mkv", "length": GB + i} for i in range(1, 13)]
         self.assertEqual(tocar.choose(files, "", None, 2, 1)["id"], 1)
         self.assertEqual(tocar.choose(files, "", None, 2, 11)["id"], 11)
+
+    def test_what_an_addon_says_in_words(self):
+        o = tocar.read({"infoHash": GOOD, "title": "Filme 1080p\n👤 940 💾 2.5 GB"})
+        self.assertEqual((o["seeders"], o["size"]), (940, int(2.5 * 1024**3)))
+        o = tocar.read({"infoHash": GOOD, "title": "Filme 1080p", "description": "👤 3 💾 700 MB"})
+        self.assertEqual((o["seeders"], o["size"]), (3, 700 << 20))
+        self.assertEqual((tocar.read({"title": "Filme"})["seeders"], tocar.read({"title": "Filme"})["size"]), (None, None))
+
+    def test_who_may_be_the_same_file(self):
+        rows = [(h(1), "2.5 GB", 5), (h(2), "2.5 GB", 9), (h(3), "2.51 GB", 90), (h(4), "4 GB", 900), (h(5), "2.5 GB", 0)]
+        rows = [{"infoHash": k, "title": f"x\n👤 {n} 💾 {s}"} for k, s, n in rows]
+        self.assertEqual([o["hash"] for o in tocar.alike(rows, h(1), int(2.5 * 1024**3) + 12345)], [h(3), h(2)])
+
+    def test_languages(self):
+        said = lambda title: tocar.languages(title, tocar.read({"title": title})["dubbed"])
+        self.assertEqual(said("The Italian Job 2003 1080p BluRay x264"), [])
+        self.assertEqual(said("The.French.Dispatch.2021.DUAL.1080p"), ["pt"])
+        self.assertEqual(said("Filme.2024.1080p.ITA.ENG.mkv\n👤 9"), ["en", "it"])
+        self.assertEqual(said("Filme 2024 1080p\n👤 9\n🇬🇧 / 🇧🇷 / 🇪🇸"), ["pt", "en", "es"])
+        self.assertEqual(said("Filme.2024.1080p.Eng.Subs"), [])
 
     def test_reading_names(self):
         o = tocar.read({"infoHash": GOOD, "title": "Filme.2024.2160p.DUAL.mkv\n👤 9", "seeders": 9})

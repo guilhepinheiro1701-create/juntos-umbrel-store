@@ -43,6 +43,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from xml.etree import ElementTree
 
 import casa
+import gemeos
 import quadros
 import tela
 import tmdb
@@ -54,7 +55,7 @@ DATA = os.environ.get("CONTAS_DATA", "/data")
 TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
 TS_PORT = int(os.environ.get("TS_PORT", "8090"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.7.2"
+VERSION = "1.8.0"
 
 PAIR_SECONDS = 600
 WATCHED_RATIO = 0.92
@@ -708,8 +709,12 @@ class Run:
                 have = self.streams.get(key)
                 if have is None:
                     self.streams[key] = s
-                elif (s.get("seeders") or 0) > (have.get("seeders") or 0):
-                    have["seeders"] = s["seeders"]
+                else:
+                    if (s.get("seeders") or 0) > (have.get("seeders") or 0):
+                        have["seeders"] = s["seeders"]
+                    # One swarm, two sources: each knows trackers, and so people, that the other does not.
+                    if s.get("sources"):
+                        have["sources"] = list(dict.fromkeys((have.get("sources") or []) + s["sources"]))[:16]
             self.waiting -= 1
             self.cond.notify_all()
 
@@ -985,8 +990,34 @@ catalog = tela.Catalog(os.path.join(DATA, "catalogo"), own_tmdb.answer)
 pictures = via.Pictures(os.path.join(DATA, "capas"))
 page = tela.Page(os.path.join(DATA, "tela"), os.environ.get("TELA_DIR"))
 house = casa.House(catalog, page)
-torrents = tocar.Torrents(TS_HOST, TS_PORT)
+twins = gemeos.Twins()
+torrents = tocar.Torrents(TS_HOST, TS_PORT, twins.learn)
 plays = tocar.Plays(torrents)
+twins_sought = {}
+
+
+def seek_twins(link, number):
+    """Opens the search results that may be the same file, only to read what is inside: gemeos.py learns the sizes on the way."""
+    ref, size, now = gemeos.ref_of(link), twins.size(link, number), time.monotonic()
+    if not size:
+        return
+    with hub_lock:
+        for k in [k for k, t in twins_sought.items() if now - t > 600]:
+            del twins_sought[k]
+        if ref in twins_sought:
+            return
+        twins_sought[ref] = now
+        runs = list(hub_runs.values())
+    for run in runs:
+        streams = run.answer(0)[0]
+        if not any((s.get("infoHash") or "").lower() == ref for s in streams):
+            continue
+        others = tocar.alike(streams, ref, size)
+        if others:
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                list(pool.map(lambda o: torrents.files(o, time.monotonic() + 20, lambda: False), others))
+            log(f"gemeos: {ref[:8]}: {len(others)} parecidos, {len(twins.of(link, number))} iguais")
+        return
 frames = quadros.Quadros(torrents, os.path.join(DATA, "quadros"), log=lambda s: log(s))
 
 
@@ -1215,6 +1246,7 @@ class Handler(BaseHTTPRequestHandler):
             ("DELETE", "sources/#"): self.delete_source,
             ("GET", "streams"): self.get_streams,
             ("GET", "play"): self.get_play,
+            ("GET", "options"): self.get_options,
             ("GET", "frames"): self.get_frames,
             ("GET", "subtitles"): self.get_subtitles,
             ("GET", "app"): self.get_app,
@@ -1717,7 +1749,7 @@ class Handler(BaseHTTPRequestHandler):
                 # Only the host: addon addresses and feeds often carry a private key in the path.
                 item["host"] = urllib.parse.urlsplit(r["url"]).netloc
             out.append(item)
-        return {"sources": out, "addon": f"/addon/{addon_key()}/manifest.json"}
+        return {"sources": out, "port": port_state(), "addon": f"/addon/{addon_key()}/manifest.json"}
 
     def get_sources(self):
         self.send_json(200, self.sources_payload(self.person()))
@@ -1778,6 +1810,22 @@ class Handler(BaseHTTPRequestHandler):
         streams, done = hub_run(want).answer(wait, after)
         self.send_json(200, {"streams": streams, "done": done})
 
+    def get_options(self):
+        """All there is for a title, for a person to choose from: the same question as play, and "pick" goes back to it."""
+        self.session()
+        p = self.query()
+        try:
+            wait = min(max(float(p.get("wait", "3")), 0), 20)
+            after = int(p.get("after", "0"))
+            quality = min(max(int(p.get("quality", "3")), 1), 4)
+            want = wanted(p.get("type"), imdb_of(p.get("type"), p.get("id") or ""), p.get("season"), p.get("episode"), [p.get("title")])
+        except ValueError:
+            raise Fail(400, "bad_query")
+        run = hub_run(want)
+        streams, done = run.answer(wait, after)
+        found = tocar.offered(streams, want, p.get("dubbed") == "1", quality, (p.get("device") or "")[:20], {"1": 1, "2": 2}.get(p.get("light"), 0))
+        self.send_json(200, {"options": found, "seen": len(streams), "done": done, "why": run.report()["why"] if done and not found else ""})
+
     def get_play(self):
         """
         The address to play for a title, chosen here. Ask with wait and the last
@@ -1795,12 +1843,14 @@ class Handler(BaseHTTPRequestHandler):
             raise Fail(400, "bad_query")
         failed = tuple(k for k in (p.get("avoid") or "").split(",") if k)[:20]
         run = plays.get(None, hub_run, want, p.get("dubbed") == "1", quality, (p.get("device") or "")[:20], failed, at,
-                        {"1": 1, "2": 2}.get(p.get("light"), 0))
+                        {"1": 1, "2": 2}.get(p.get("light"), 0), (p.get("pick") or "")[:16])
         got = run.answer(wait, p.get("seen"))
         if str(got.get("url") or "").startswith("http"):
             got["via"] = via.sealed(got["url"], via_secret())
         if got.get("stage") == "none":
             got["sources"] = run.search.report()
+            if run.pick:
+                got["sources"]["why"] = "Essa fonte não mandou vídeo agora. Escolha outra."
         self.send_json(200, got)
 
     # ---------- for a device that cannot get out by itself (via.py) ----------
@@ -2063,16 +2113,42 @@ class Handler(BaseHTTPRequestHandler):
         done = threading.Event()
         try:
             conn.request(method, target + ("?" + qs if qs else ""), headers=headers)
-            threading.Thread(target=self.watch_client, args=(conn.sock, done), daemon=True).start()
-            resp = conn.getresponse()
+            upstream = [conn.sock]
+            threading.Thread(target=self.watch_client, args=(upstream, done), daemon=True).start()
+            sock, resp = conn.sock, conn.getresponse()
         except (OSError, http.client.HTTPException):
             done.set()
             conn.close()
             raise Fail(502, "torrserver_down")
+        asked = dict(params)
+        merged = None
         try:
-            self.relay(method, conn, resp)
+            if method == "GET" and "stat" in asked and resp.status == 200:
+                return self.swarm(asked.get("link"), resp.read(8 << 20))
+            span = re.match(r"bytes (\d+)-(\d+)/\d+$", resp.getheader("Content-Range") or "")
+            if method == "GET" and "play" in asked and resp.status == 206 and span and (asked.get("index") or "").isdigit() and gemeos.ref_of(asked.get("link")):
+                at, end = map(int, span.groups())
+                merged = gemeos.Merged(twins, TS_HOST, TS_PORT, int(asked["index"]), gemeos.Stream(asked["link"], at, conn, sock, resp), end, log,
+                                       ENOUGH * int(resp.getheader("Content-Range").rsplit("/", 1)[1]) / 6600, torrents, seek_twins)
+                upstream.append(merged)
+            self.relay(method, conn, merged or resp, resp.status)
         finally:
             done.set()
+            if merged:
+                merged.close()
+            conn.close()
+
+    def swarm(self, link, data):
+        """What TorrServer says of a torrent, and what it does not: how much is ready ahead of the player, and who else has the file."""
+        try:
+            got = json.loads(data)
+            twins.learn(link, got.get("file_stats"))
+            got["ahead"] = torrents.ahead(gemeos.ref_of(link))
+            got["twins"] = max((len(twins.of(link, f.get("id"))) for f in got.get("file_stats") or []), default=0)
+            got["port"] = port_state().get("state")
+        except (ValueError, AttributeError, TypeError):
+            return self.send_bytes(data, "application/json", "no-store")
+        self.send_json(200, got)
 
     def watch_client(self, upstream, done):
         """
@@ -2086,13 +2162,13 @@ class Handler(BaseHTTPRequestHandler):
             while not done.is_set():
                 if poll.poll(500):
                     if not done.is_set():
-                        upstream.shutdown(socket.SHUT_RDWR)
+                        upstream[-1].shutdown(socket.SHUT_RDWR)
                     return
         except (OSError, ValueError):
             pass
 
-    def relay(self, method, conn, resp):
-        self.send_response(resp.status)
+    def relay(self, method, conn, resp, status=None):
+        self.send_response(status or resp.status)
         length = resp.getheader("Content-Length")
         for name in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"):
             value = resp.getheader(name)
@@ -2163,7 +2239,24 @@ TS_TUNING = {
     # container nobody can call in, and a peer whose own router is closed can
     # only ever be reached that way.
     "PeersListenPort": (0, 51897),
+    # People send to those who send. With no limit set TorrServer gives each of
+    # them 100 KB more than it got and then nothing, and is the last in every
+    # line; with one it gives what it has. In KB a second: 8 Mb/s.
+    "UploadRateLimit": (0, 1024),
 }
+
+
+ENOUGH = float(os.environ.get("CONTAS_ENOUGH", "6"))   # times the speed a film plays at, below which its twins help
+
+
+def port_state():
+    """What porta.py last wrote: whether the router lets the others call in."""
+    try:
+        with open(os.path.join(DATA, "porta", "estado.json"), encoding="utf-8") as f:
+            got = json.load(f)
+        return got if time.time() - got["at"] < 7200 else {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
 
 
 def tune_torrserver():

@@ -21,7 +21,7 @@ class Compose(unittest.TestCase):
 
     def test_no_config_in_a_read_only_container(self):
         # "cannot create config in read-only service": it kept 1.6.0 and 1.7.0 from starting at all.
-        self.assertEqual(set(self.services), {"app_proxy", "server", "ts", "quadros", "tunnel"})
+        self.assertEqual(set(self.services), {"app_proxy", "server", "ts", "quadros", "porta", "tunnel"})
         self.assertIn("read_only: true", self.services["quadros"])
         for name, body in self.services.items():
             self.assertFalse("read_only: true" in body and re.search(r"^    configs:", body, re.M), name)

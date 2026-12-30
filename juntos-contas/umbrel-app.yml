@@ -4,7 +4,7 @@ name: juntos Contas
 tagline: Accounts, profiles and watch sync for juntos on the phone, TV and PC
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-contas/icon.svg
 category: media
-version: "1.7.2"
+version: "1.8.0"
 port: 8097
 description: >-
   The server behind the juntos phone app. One account per person and up to six
@@ -34,6 +34,19 @@ repo: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
 support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
 gallery: []
 releaseNotes: >-
+  Torrents come faster and stall less: this server now sends back to the people
+  it gets from, asks the router to open the BitTorrent port by itself (UPnP or
+  NAT-PMP), joins the trackers every source knows for a torrent, and looks for
+  other torrents with the very same file to read from both at once.
+
+
+  Sources that tell seeders and size only in words are now read right, so the
+  TVs and the Switch start with a better release.
+
+
+  Downloads can be chosen by language and quality on the Switch (juntos 1.8.3).
+
+
   A Switch that finds nothing to play is now told why: no source was
   added here, none has the title, or some did not answer.
 
