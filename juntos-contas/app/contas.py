@@ -54,7 +54,7 @@ DATA = os.environ.get("CONTAS_DATA", "/data")
 TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
 TS_PORT = int(os.environ.get("TS_PORT", "8090"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.7.1"
+VERSION = "1.7.2"
 
 PAIR_SECONDS = 600
 WATCHED_RATIO = 0.92
@@ -645,7 +645,22 @@ class Run:
         self.streams = {}
         self.waiting = 0
         self.done = False
+        self.asked, self.failed = [], []
         threading.Thread(target=self.work, daemon=True).start()
+
+    def report(self):
+        """For a device with nothing to play: whose sources were asked, how much came, and which did not answer."""
+        with self.cond:
+            own, found, failed = sum(r["kind"] != "archive" for r in self.asked), len(self.streams), list(self.failed)
+        if found:
+            why = f"O Umbrel achou {found} opç{'ão' if found == 1 else 'ões'}, mas nenhuma mandou vídeo agora."
+        elif not own:
+            why = "O Umbrel ainda não tem fontes suas. No celular: Configurações, Fontes, Adicionar fonte."
+        elif failed:
+            why = "Sem resposta no Umbrel: " + ", ".join(failed[:3]) + "."
+        else:
+            why = "Nenhuma fonte do seu Umbrel tem este título."
+        return {"own": own, "found": found, "failed": failed, "why": why}
 
     def work(self):
         described = threading.Event()
@@ -659,7 +674,9 @@ class Run:
         threading.Thread(target=look, daemon=True).start()
         now = time.monotonic()
         rows = [dict(r) for r in q("SELECT * FROM sources WHERE enabled=1")]
+        self.asked = rows
         # Three failures in a row rest a source for five minutes, so a dead one never slows a search.
+        self.failed = [r["name"] for r in rows if hub_health.get(r["id"], {}).get("rest", 0) >= now]
         rows = [r for r in rows if hub_health.get(r["id"], {}).get("rest", 0) < now]
         with self.cond:
             self.waiting = len(rows)
@@ -684,6 +701,8 @@ class Run:
         hub_health[src["id"]] = {"ms": int((time.monotonic() - t0) * 1000), "found": len(found), "error": error,
                                  "fails": fails, "rest": time.monotonic() + 300 if fails >= 3 else 0}
         with self.cond:
+            if error:
+                self.failed.append(src["name"])
             for s in found:
                 key = f"{s['infoHash']}:{s.get('fileIdx', '')}" if s.get("infoHash") else s["url"]
                 have = self.streams.get(key)
@@ -1780,6 +1799,8 @@ class Handler(BaseHTTPRequestHandler):
         got = run.answer(wait, p.get("seen"))
         if str(got.get("url") or "").startswith("http"):
             got["via"] = via.sealed(got["url"], via_secret())
+        if got.get("stage") == "none":
+            got["sources"] = run.search.report()
         self.send_json(200, got)
 
     # ---------- for a device that cannot get out by itself (via.py) ----------

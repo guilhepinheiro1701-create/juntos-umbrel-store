@@ -166,6 +166,7 @@ class Play(unittest.TestCase):
 
     def test_nothing(self):
         self.assertEqual(self.play("tt0000005")["stage"], "none")
+        self.assertEqual({k: v for k, v in self.play("tt0000005")["sources"].items() if k != "why"}, {"own": 1, "found": 0, "failed": []})
         self.assertEqual(self.play("tt0000004")["stage"], "none")
 
     def test_only_signed_in(self):

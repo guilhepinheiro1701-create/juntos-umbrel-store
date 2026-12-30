@@ -260,6 +260,13 @@ class Server(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/pic?u=" + u)[0], 401)
         self.assertEqual(self.call("GET", "/api/pic?u=http%3A%2F%2F127.0.0.1%2Fx", token=self.token), (400, {"error": "bad_picture"}))
 
+    def test_says_why_there_is_nothing(self):
+        code = ("import contas as c; r = c.Run.__new__(c.Run); import threading; r.cond = threading.Condition();"
+                "a, b = {'kind': 'archive'}, {'kind': 'stremio'}\n"
+                "for r.asked, r.streams, r.failed in ([a], {}, ['Internet Archive']), ([a, b], {}, []), ([a, b], {}, ['Casa']), ([a], {1: 1}, []): print(r.report()['why'])")
+        out = subprocess.run([sys.executable, "-B", "-c", code], cwd=APP, env={**os.environ, "CONTAS_DATA": tempfile.mkdtemp(), "PYTHONIOENCODING": "utf-8"}, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual([w.split(" ")[:3] for w in out.stdout.splitlines()], [["O", "Umbrel", "ainda"], ["Nenhuma", "fonte", "do"], ["Sem", "resposta", "no"], ["O", "Umbrel", "achou"]], out.stderr)
+
     def test_a_link_through_here(self):
         self.raw("GET", "/api/health")
         import sqlite3
