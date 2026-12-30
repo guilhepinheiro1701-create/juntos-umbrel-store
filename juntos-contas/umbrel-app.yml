@@ -4,7 +4,7 @@ name: juntos Contas
 tagline: Accounts, profiles and watch sync for juntos on the phone, TV and PC
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-contas/icon.svg
 category: media
-version: "1.8.2"
+version: "1.8.3"
 port: 8097
 description: >-
   The server behind the juntos phone app. One account per person and up to six
@@ -34,6 +34,10 @@ repo: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
 support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
 gallery: []
 releaseNotes: >-
+  Sends the other people of a torrent at most 1 Mb/s (it was 8), leaving this
+  house's upload to whoever is watching or downloading from outside.
+
+
   "Testar conexão" now times the torrent to this Umbrel and this Umbrel to the
   phone apart, so a slow film is told from a slow way home.
 

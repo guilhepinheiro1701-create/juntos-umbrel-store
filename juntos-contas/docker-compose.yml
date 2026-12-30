@@ -214,7 +214,7 @@ configs:
       TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
       TS_PORT = int(os.environ.get("TS_PORT", "8090"))
       HERE = os.path.dirname(os.path.abspath(__file__))
-      VERSION = "1.8.2"
+      VERSION = "1.8.3"
 
       PAIR_SECONDS = 600
       WATCHED_RATIO = 0.92
@@ -2445,9 +2445,12 @@ configs:
           "PeersListenPort": (0, 51897),
           # People send to those who send. With no limit set TorrServer gives each of
           # them 100 KB more than it got and then nothing, and is the last in every
-          # line; with one it gives what it has. In KB a second: 8 Mb/s.
-          "UploadRateLimit": (0, 1024),
+          # line; with one it gives what it has. In KB a second: 1 Mb/s, for the same
+          # line out of the house carries the film to whoever is watching from outside.
+          "UploadRateLimit": (0, 128),
       }
+      # What earlier versions set, no better than a default: 1.8.0 gave the others 8 Mb/s.
+      TS_BEFORE = {"UploadRateLimit": (1024,)}
 
 
       ENOUGH = float(os.environ.get("CONTAS_ENOUGH", "6"))   # times the speed a film plays at, below which its twins help
@@ -2473,7 +2476,7 @@ configs:
                   current = json.loads(conn.getresponse().read() or b"{}")
                   conn.close()
                   changed = {k: new for k, (default, new) in TS_TUNING.items()
-                             if current.get(k, default) == default and current.get(k) != new}
+                             if current.get(k, default) in (default, *TS_BEFORE.get(k, ())) and current.get(k) != new}
                   if changed:
                       current.update(changed)
                       conn = http.client.HTTPConnection(TS_HOST, TS_PORT, timeout=5)
