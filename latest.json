@@ -1,26 +1,26 @@
 [
   {
-    "versionCode": 21,
-    "versionName": "1.8.3",
+    "versionCode": 22,
+    "versionName": "1.8.4",
     "package": "lol.juntos.play",
     "abis": [
       "arm64-v8a"
     ],
-    "size": 9833125,
-    "sha256": "34bad56e461e57eb8e38091e47aaa64ab36832f5f936302eef9348e0f4412e24",
-    "url": "https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/app/juntos-1.8.3-arm64.apk"
+    "size": 9833105,
+    "sha256": "49d13201b35d74840be5e006475995ee4a60d4b0dd66bc8e7b8c01c5f5b5b14a",
+    "url": "https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/app/juntos-1.8.4-arm64.apk"
   },
   {
-    "versionCode": 21,
-    "versionName": "1.8.3",
+    "versionCode": 22,
+    "versionName": "1.8.4",
     "package": "lol.juntos.play",
     "abis": [
       "arm64-v8a",
       "armeabi-v7a",
       "x86_64"
     ],
-    "size": 14487177,
-    "sha256": "b371b4a381109845b905f5dffa6e8165ca7c3ef95061ed1a13770b7ab321fc4f",
-    "url": "https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/app/juntos-1.8.3-universal.apk"
+    "size": 14487157,
+    "sha256": "090b5e9b0e256cdf4206070e1a73914ddaf6d2a77ef22f7b3476d47d48b5ec8e",
+    "url": "https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/app/juntos-1.8.4-universal.apk"
   }
 ]
