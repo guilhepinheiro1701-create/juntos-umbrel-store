@@ -56,7 +56,7 @@ DATA = os.environ.get("CONTAS_DATA", "/data")
 TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
 TS_PORT = int(os.environ.get("TS_PORT", "8090"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.8.1"
+VERSION = "1.8.2"
 
 PAIR_SECONDS = 600
 WATCHED_RATIO = 0.92
@@ -1213,6 +1213,8 @@ class Handler(BaseHTTPRequestHandler):
         routes = {
             ("GET", "health"): self.health,
             ("POST", "checkup"): self.checkup,
+            ("GET", "checkup/torrent"): self.checkup_torrent,
+            ("GET", "checkup/way"): self.checkup_way,
             ("POST", "auth/register"): self.register,
             ("POST", "auth/login"): self.login,
             ("POST", "auth/logout"): self.logout,
@@ -1264,6 +1266,34 @@ class Handler(BaseHTTPRequestHandler):
             return None
         handler(*ids)
         return True
+
+    def checkup_torrent(self):
+        """How fast a torrent comes to this Umbrel: /api/checkup/torrent?link=&index="""
+        self.session()
+        p = self.query()
+        if not gemeos.ref_of(p.get("link")) or not (p.get("index") or "").isdigit():
+            raise Fail(400, "bad_query")
+        if not doctor.lock.acquire(blocking=False):
+            raise Fail(429, "busy")
+        try:
+            got = doctor.flow(p["link"], int(p["index"]))
+        finally:
+            doctor.lock.release()
+        log("exame do torrent: " + json.dumps(got))
+        self.send_json(200, got)
+
+    def checkup_way(self):
+        """8 MB of nothing, for the phone to time the way from here to it."""
+        self.session()
+        block, times = os.urandom(1 << 16), 128
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(block) * times))
+        self.send_header("Cache-Control", "no-store")
+        self.cors()
+        self.end_headers()
+        for _ in range(times):
+            self.wfile.write(block)
 
     def checkup(self):
         """Why nothing plays, looked at from in here (rede.py). Half a minute, one at a time."""

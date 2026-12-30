@@ -214,7 +214,7 @@ configs:
       TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
       TS_PORT = int(os.environ.get("TS_PORT", "8090"))
       HERE = os.path.dirname(os.path.abspath(__file__))
-      VERSION = "1.8.1"
+      VERSION = "1.8.2"
 
       PAIR_SECONDS = 600
       WATCHED_RATIO = 0.92
@@ -1371,6 +1371,8 @@ configs:
               routes = {
                   ("GET", "health"): self.health,
                   ("POST", "checkup"): self.checkup,
+                  ("GET", "checkup/torrent"): self.checkup_torrent,
+                  ("GET", "checkup/way"): self.checkup_way,
                   ("POST", "auth/register"): self.register,
                   ("POST", "auth/login"): self.login,
                   ("POST", "auth/logout"): self.logout,
@@ -1422,6 +1424,34 @@ configs:
                   return None
               handler(*ids)
               return True
+
+          def checkup_torrent(self):
+              """How fast a torrent comes to this Umbrel: /api/checkup/torrent?link=&index="""
+              self.session()
+              p = self.query()
+              if not gemeos.ref_of(p.get("link")) or not (p.get("index") or "").isdigit():
+                  raise Fail(400, "bad_query")
+              if not doctor.lock.acquire(blocking=False):
+                  raise Fail(429, "busy")
+              try:
+                  got = doctor.flow(p["link"], int(p["index"]))
+              finally:
+                  doctor.lock.release()
+              log("exame do torrent: " + json.dumps(got))
+              self.send_json(200, got)
+
+          def checkup_way(self):
+              """8 MB of nothing, for the phone to time the way from here to it."""
+              self.session()
+              block, times = os.urandom(1 << 16), 128
+              self.send_response(200)
+              self.send_header("Content-Type", "application/octet-stream")
+              self.send_header("Content-Length", str(len(block) * times))
+              self.send_header("Cache-Control", "no-store")
+              self.cors()
+              self.end_headers()
+              for _ in range(times):
+                  self.wfile.write(block)
 
           def checkup(self):
               """Why nothing plays, looked at from in here (rede.py). Half a minute, one at a time."""
@@ -4578,6 +4608,7 @@ configs:
       import http.client
       import ipaddress
       import json
+      import os
       import secrets
       import socket
       import struct
@@ -4720,6 +4751,35 @@ configs:
               except (OSError, ValueError, AttributeError, http.client.HTTPException) as e:
                   return known, talks, type(e).__name__
 
+          def flow(self, link, number, seconds=15, most=24 << 20):
+              """How fast the film comes to this Umbrel, with the phone and the way to it left out."""
+              out = {"status": 0, "bytes": 0, "ms": 0, "first": None, "error": None, "load": round(os.getloadavg()[0], 1), "cpus": os.cpu_count(), "free": free_mb()}
+              conn = http.client.HTTPConnection(self.host, self.port, timeout=seconds)
+              begun = time.monotonic()
+              try:
+                  conn.request("GET", f"/stream/x?link={urllib.parse.quote(link, safe='')}&index={number}&play", headers={"Range": "bytes=0-"})
+                  sock = conn.sock
+                  res = conn.getresponse()
+                  out["status"] = res.status
+                  if res.status >= 400:
+                      out["error"] = res.read(200).decode("utf-8", "replace")
+                  while res.status < 400 and not res.isclosed() and out["bytes"] < most and (left := begun + seconds - time.monotonic()) > 0:
+                      sock.settimeout(left)
+                      data = res.read1(1 << 18)
+                      if not data:
+                          break
+                      if out["first"] is None:
+                          out["first"] = int((time.monotonic() - begun) * 1000)
+                      out["bytes"] += len(data)
+              except TimeoutError:
+                  pass
+              except (OSError, http.client.HTTPException) as e:
+                  out["error"] = type(e).__name__
+              finally:
+                  conn.close()
+              out["ms"] = int((time.monotonic() - begun) * 1000)
+              return out
+
           def look(self, seconds=20):
               """The whole examination, for the phone to tell."""
               with self.lock, ThreadPoolExecutor(24) as pool:
@@ -4744,6 +4804,15 @@ configs:
                   out["healed"] = self.heal()
               out["why"] = why(out)
               return out
+
+
+      def free_mb():
+          """Memory this machine still has to give, in MB."""
+          try:
+              with open("/proc/meminfo", encoding="ascii") as f:
+                  return next(int(x.split()[1]) // 1024 for x in f if x.startswith("MemAvailable"))
+          except (OSError, StopIteration, ValueError, IndexError):
+              return None
 
 
       def why(o):

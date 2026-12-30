@@ -12,6 +12,7 @@ The torrent is Big Buck Bunny, a free film a great many people send.
 import http.client
 import ipaddress
 import json
+import os
 import secrets
 import socket
 import struct
@@ -154,6 +155,35 @@ class Doctor:
         except (OSError, ValueError, AttributeError, http.client.HTTPException) as e:
             return known, talks, type(e).__name__
 
+    def flow(self, link, number, seconds=15, most=24 << 20):
+        """How fast the film comes to this Umbrel, with the phone and the way to it left out."""
+        out = {"status": 0, "bytes": 0, "ms": 0, "first": None, "error": None, "load": round(os.getloadavg()[0], 1), "cpus": os.cpu_count(), "free": free_mb()}
+        conn = http.client.HTTPConnection(self.host, self.port, timeout=seconds)
+        begun = time.monotonic()
+        try:
+            conn.request("GET", f"/stream/x?link={urllib.parse.quote(link, safe='')}&index={number}&play", headers={"Range": "bytes=0-"})
+            sock = conn.sock
+            res = conn.getresponse()
+            out["status"] = res.status
+            if res.status >= 400:
+                out["error"] = res.read(200).decode("utf-8", "replace")
+            while res.status < 400 and not res.isclosed() and out["bytes"] < most and (left := begun + seconds - time.monotonic()) > 0:
+                sock.settimeout(left)
+                data = res.read1(1 << 18)
+                if not data:
+                    break
+                if out["first"] is None:
+                    out["first"] = int((time.monotonic() - begun) * 1000)
+                out["bytes"] += len(data)
+        except TimeoutError:
+            pass
+        except (OSError, http.client.HTTPException) as e:
+            out["error"] = type(e).__name__
+        finally:
+            conn.close()
+        out["ms"] = int((time.monotonic() - begun) * 1000)
+        return out
+
     def look(self, seconds=20):
         """The whole examination, for the phone to tell."""
         with self.lock, ThreadPoolExecutor(24) as pool:
@@ -178,6 +208,15 @@ class Doctor:
             out["healed"] = self.heal()
         out["why"] = why(out)
         return out
+
+
+def free_mb():
+    """Memory this machine still has to give, in MB."""
+    try:
+        with open("/proc/meminfo", encoding="ascii") as f:
+            return next(int(x.split()[1]) // 1024 for x in f if x.startswith("MemAvailable"))
+    except (OSError, StopIteration, ValueError, IndexError):
+        return None
 
 
 def why(o):

@@ -66,6 +66,21 @@ class TorrServer(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def do_GET(self):
+        how = self.path.split("index=")[1][0]
+        if how == "9":
+            self.send_response(404)
+            self.end_headers()
+            self.wfile.write(b"file with id 9 not found")
+            return
+        self.send_response(206)
+        self.send_header("Content-Length", str(1 << 20))
+        self.end_headers()
+        self.wfile.write(bytes(1 << (20 if how == "1" else 10)))
+        self.wfile.flush()
+        if how == "2":
+            time.sleep(3)
+
     def do_POST(self):
         s, b = self.server, json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         s.asked.append((self.path, b["action"]))
@@ -160,6 +175,15 @@ class Network(unittest.TestCase):
     def test_nobody_of_a_torrent_lives_at_home(self):
         d = rede.Doctor(HOME, self.ts.server_port, trackers=[self.keep(tracker(("192.168.0.1", 80), (HOME, 80)))], dht=[self.dead[1]], web=self.web)
         self.assertEqual(d.look(1.5)["people"], 0)
+
+    def test_how_fast_it_comes(self):
+        d = rede.Doctor(HOME, self.ts.server_port)
+        whole, stuck, wrong = d.flow("a", 1, 2), d.flow("a", 2, 1), d.flow("a", 9, 2)
+        self.assertEqual((whole["bytes"], whole["error"], whole["status"]), (1 << 20, None, 206))
+        self.assertLess(whole["first"], 500)
+        self.assertEqual((stuck["bytes"], stuck["error"]), (1 << 10, None))
+        self.assertTrue(900 < stuck["ms"] < 1500, stuck)
+        self.assertEqual((wrong["bytes"], wrong["error"]), (0, "file with id 9 not found"))
 
 
 if __name__ == "__main__":
