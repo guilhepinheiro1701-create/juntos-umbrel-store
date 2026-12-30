@@ -7,7 +7,7 @@ anything in app/, then raise `version` in umbrel-app.yml.
 import pathlib
 
 HERE = pathlib.Path(__file__).parent
-FILES = {"contas_py": "contas.py", "tocar_py": "tocar.py", "gemeos_py": "gemeos.py", "tela_py": "tela.py", "casa_py": "casa.py", "quadros_py": "quadros.py", "tmdb_py": "tmdb.py", "via_py": "via.py", "page_html": "page.html", "sdk_js": "sdk.js", "icon_svg": "icon.svg"}
+FILES = {"contas_py": "contas.py", "tocar_py": "tocar.py", "gemeos_py": "gemeos.py", "tela_py": "tela.py", "casa_py": "casa.py", "quadros_py": "quadros.py", "rede_py": "rede.py", "tmdb_py": "tmdb.py", "via_py": "via.py", "page_html": "page.html", "sdk_js": "sdk.js", "icon_svg": "icon.svg"}
 MAKER = "quadros.sh"
 DOOR = {"porta_py": "porta.py"}
 

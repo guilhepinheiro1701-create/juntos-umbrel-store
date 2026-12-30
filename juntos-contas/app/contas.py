@@ -45,6 +45,7 @@ from xml.etree import ElementTree
 import casa
 import gemeos
 import quadros
+import rede
 import tela
 import tmdb
 import tocar
@@ -55,7 +56,7 @@ DATA = os.environ.get("CONTAS_DATA", "/data")
 TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
 TS_PORT = int(os.environ.get("TS_PORT", "8090"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.8.0"
+VERSION = "1.8.1"
 
 PAIR_SECONDS = 600
 WATCHED_RATIO = 0.92
@@ -991,7 +992,8 @@ pictures = via.Pictures(os.path.join(DATA, "capas"))
 page = tela.Page(os.path.join(DATA, "tela"), os.environ.get("TELA_DIR"))
 house = casa.House(catalog, page)
 twins = gemeos.Twins()
-torrents = tocar.Torrents(TS_HOST, TS_PORT, twins.learn)
+doctor = rede.Doctor(TS_HOST, TS_PORT, lambda s: log(s))
+torrents = tocar.Torrents(TS_HOST, TS_PORT, twins.learn, doctor.hear)
 plays = tocar.Plays(torrents)
 twins_sought = {}
 
@@ -1210,6 +1212,7 @@ class Handler(BaseHTTPRequestHandler):
         ids = [int(p) for p in parts if p.isdigit()]
         routes = {
             ("GET", "health"): self.health,
+            ("POST", "checkup"): self.checkup,
             ("POST", "auth/register"): self.register,
             ("POST", "auth/login"): self.login,
             ("POST", "auth/logout"): self.logout,
@@ -1261,6 +1264,15 @@ class Handler(BaseHTTPRequestHandler):
             return None
         handler(*ids)
         return True
+
+    def checkup(self):
+        """Why nothing plays, looked at from in here (rede.py). Half a minute, one at a time."""
+        self.session()
+        if doctor.lock.locked():
+            raise Fail(429, "busy")
+        got = doctor.look()
+        log("exame da rede: " + json.dumps(got))
+        self.send_json(200, dict(got, port=port_state().get("state")))
 
     def health(self):
         ts = False
@@ -1925,11 +1937,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, {"subtitles": tela.subtitles(want)})
 
     # ---------- the screens for a Samsung or a browser (tela.py) ----------
-    def send_bytes(self, data, kind, cache):
+    def send_bytes(self, data, kind, cache, status=200):
         packed = len(data) > 1000 and "gzip" in self.headers.get("Accept-Encoding", "") and not kind.startswith(("image/jp", "image/pn"))
         if packed:
             data = gzip.compress(data, 5)
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
         if packed:
@@ -2125,6 +2137,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if method == "GET" and "stat" in asked and resp.status == 200:
                 return self.swarm(asked.get("link"), resp.read(8 << 20))
+            if method == "GET" and resp.status >= 500:
+                body = resp.read(64 << 10)
+                doctor.hear(resp.status, body)
+                return self.send_bytes(body, "application/json", "no-store", status=resp.status)
             span = re.match(r"bytes (\d+)-(\d+)/\d+$", resp.getheader("Content-Range") or "")
             if method == "GET" and "play" in asked and resp.status == 206 and span and (asked.get("index") or "").isdigit() and gemeos.ref_of(asked.get("link")):
                 at, end = map(int, span.groups())

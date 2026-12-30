@@ -200,8 +200,8 @@ def choose(files, name, index, season, episode):
 class Torrents:
     """TorrServer, as far as the race needs it."""
 
-    def __init__(self, host, port, learn=lambda link, stats: None):
-        self.host, self.port, self.known, self.learn = host, port, {}, learn
+    def __init__(self, host, port, learn=lambda link, stats: None, refused=lambda status, body: None):
+        self.host, self.port, self.known, self.learn, self.refused = host, port, {}, learn, refused
         self.grains = {}
 
     def path(self, link, name="", **more):
@@ -220,6 +220,7 @@ class Torrents:
                 conn.request("GET", self.path(self.link(o), "fname", stat=True))
                 res = conn.getresponse()
                 body = res.read(4 << 20)
+                self.refused(res.status, body)
                 stats = (json.loads(body) if res.status == 200 else {}).get("file_stats") or []
                 found = [{"id": f["id"], "path": f["path"], "length": f.get("length") or 0} for f in stats if "id" in f and "path" in f]
                 if found:
