@@ -56,7 +56,7 @@ DATA = os.environ.get("CONTAS_DATA", "/data")
 TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
 TS_PORT = int(os.environ.get("TS_PORT", "8090"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.8.3"
+VERSION = "1.9.0"
 
 PAIR_SECONDS = 600
 WATCHED_RATIO = 0.92
@@ -160,6 +160,14 @@ def via_secret():
     if not setting("via_secret"):
         q("INSERT OR IGNORE INTO settings(key,value) VALUES('via_secret',?)", (secrets.token_hex(24),))
     return setting("via_secret")
+
+
+def near_key(account, fresh=False):
+    """What the devices of one account know each other by where there is no Umbrel to ask: a phone and a Switch on a plane."""
+    name = f"near:{account}"
+    if fresh or not setting(name):
+        set_setting(name, secrets.token_hex(32))
+    return setting(name)
 
 
 def invite_code():
@@ -657,7 +665,7 @@ class Run:
         if found:
             why = f"O Umbrel achou {found} opç{'ão' if found == 1 else 'ões'}, mas nenhuma mandou vídeo agora."
         elif not own:
-            why = "O Umbrel ainda não tem fontes suas. No celular: Configurações, Fontes, Adicionar fonte."
+            why = "O Umbrel ainda não tem fontes suas. No celular: Perfil, Fontes, Adicionar fonte."
         elif failed:
             why = "Sem resposta no Umbrel: " + ", ".join(failed[:3]) + "."
         else:
@@ -1220,6 +1228,7 @@ class Handler(BaseHTTPRequestHandler):
             ("POST", "auth/logout"): self.logout,
             ("GET", "me"): self.me,
             ("GET", "sessions"): self.sessions,
+            ("GET", "near"): self.near,
             ("POST", "profiles"): self.create_profile,
             ("PATCH", "profiles/#"): self.edit_profile,
             ("DELETE", "profiles/#"): self.delete_profile,
@@ -1387,6 +1396,15 @@ class Handler(BaseHTTPRequestHandler):
     def me(self):
         acc = self.session()
         self.send_json(200, self.me_payload(acc))
+
+    def near(self):
+        """The key for the phone to hand its downloads to the Switch directly. A phone also learns whether there is a Switch at all."""
+        acc = self.session()
+        if acc["until"]:
+            raise Fail(403, "not_on_guest")   # a TV with an end date would keep it after that
+        if self.query().get("device") == "switch" and setting(f"near_switch:{acc['id']}") != "1":
+            set_setting(f"near_switch:{acc['id']}", "1")
+        self.send_json(200, {"key": near_key(acc["id"]), "switch": setting(f"near_switch:{acc['id']}") == "1"})
 
     def sessions(self):
         acc = self.session()
@@ -1741,6 +1759,8 @@ class Handler(BaseHTTPRequestHandler):
             raise Fail(409, "locked")
         until = self.until(b) if "until" in b else tv["until"]
         q("UPDATE tvs SET name=?, until=?, locked=? WHERE id=?", (name, until, 1 if b.get("lock") or tv["locked"] else 0, tid))
+        if until or b.get("lock"):
+            near_key(tv["account_id"], fresh=True)
         self.send_json(200, self.tvs_payload(acc))
 
     def delete_tv(self, tid):
@@ -1750,6 +1770,7 @@ class Handler(BaseHTTPRequestHandler):
             raise Fail(403, "not_admin")
         q("DELETE FROM sessions WHERE token_hash=?", (tv["token_hash"],))
         q("DELETE FROM tvs WHERE id=?", (tid,))
+        near_key(tv["account_id"], fresh=True)   # the ones that stay learn the new one
         self.send_json(200, self.tvs_payload(acc))
 
     def get_outside(self):

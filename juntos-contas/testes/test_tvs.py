@@ -106,6 +106,23 @@ class Tvs(unittest.TestCase):
                                    ("POST", "/admin/invite", {}), ("PUT", "/tmdb", {"key": ""}), ("DELETE", "/profiles/1", None)):
             self.assertEqual(call(method, path, body, t), (403, {"error": "not_on_tv"}), path)
 
+    def test_the_key_between_devices(self):
+        """A phone and a Switch of one account share a key; another account, or a TV with a date, does not get it."""
+        _, switch = pair(self.admin, "switch-1")
+        phone = call("GET", "/near", token=self.admin)[1]
+        self.assertEqual(len(phone["key"]), 64)
+        self.assertFalse(phone["switch"])
+        self.assertEqual(call("GET", "/near?device=switch", token=switch["token"])[1], {"key": phone["key"], "switch": True})
+        self.assertTrue(call("GET", "/near", token=self.admin)[1]["switch"])
+        self.assertNotEqual(call("GET", "/near", token=self.guest)[1]["key"], phone["key"])
+        self.assertEqual(call("GET", "/near")[0], 401)
+        _, hotel = pair(self.admin, "near-hotel", until=int(time.time() * 1000) + 3_600_000)
+        self.assertEqual(call("GET", "/near", token=hotel["token"]), (403, {"error": "not_on_guest"}))
+        # Taken off the account, it knows an old key.
+        tid = [t["id"] for t in self.tvs()][-1]
+        self.assertEqual(call("DELETE", f"/tvs/{tid}", token=self.admin)[0], 200)
+        self.assertNotEqual(call("GET", "/near", token=self.admin)[1]["key"], phone["key"])
+
     def test_the_date_closes_it_and_only_the_admin_opens_it(self):
         _, tv = pair(self.admin, "hotel", until=int(time.time() * 1000) + 2500, name="Quarto 12")
         t = tv["token"]
