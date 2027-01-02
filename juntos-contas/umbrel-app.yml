@@ -4,7 +4,7 @@ name: juntos Contas
 tagline: Accounts, profiles and watch sync for juntos on the phone, TV and PC
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-contas/icon.svg
 category: media
-version: "1.9.0"
+version: "1.9.1"
 port: 8097
 description: >-
   The server behind the juntos phone app. One account per person and up to six
@@ -34,6 +34,11 @@ repo: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store
 support: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store/issues
 gallery: []
 releaseNotes: >-
+  The same addon added twice, or this server's own addon added to itself, is
+  asked only once, and a release two sources know is listed once. An addon that
+  answers oddly no longer spoils the search.
+
+
   A Nintendo Switch now plays what was downloaded on the phone, straight over
   the Wi-Fi they share, even with no internet: this server gives both the key
   they know each other by.

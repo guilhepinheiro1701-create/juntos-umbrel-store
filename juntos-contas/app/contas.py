@@ -56,7 +56,7 @@ DATA = os.environ.get("CONTAS_DATA", "/data")
 TS_HOST = os.environ.get("TS_HOST", "127.0.0.1")
 TS_PORT = int(os.environ.get("TS_PORT", "8090"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.9.0"
+VERSION = "1.9.1"
 
 PAIR_SECONDS = 600
 WATCHED_RATIO = 0.92
@@ -326,6 +326,27 @@ hub_runs = {}
 hub_health = {}
 
 
+def source_address(pasted):
+    """A source's address in one spelling, however it was pasted."""
+    url = re.sub(r"^stremio://", "https://", pasted.strip(), flags=re.I)
+    m = re.match(r"(https?)://([^/?#\s]+)([^#\s]*)", url, re.I)
+    if not m:
+        return url
+    scheme, host = m.group(1).lower(), m.group(2).lower()
+    host = host.removesuffix(":443" if scheme == "https" else ":80")
+    return f"{scheme}://{host}" + re.sub(r"/(manifest\.json|configure)$", "", m.group(3).rstrip("/")).rstrip("/")
+
+
+def source_spot(url):
+    """The same for two addresses of the same place."""
+    return source_address(url).split("://")[-1]
+
+
+def own_addon(url):
+    """This server's own addon: asking it would be asking ourselves, and waiting for our own answer."""
+    return f"/addon/{addon_key()}" in url
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
@@ -492,6 +513,10 @@ def search_all(want, one):
     return found
 
 
+# What is kept of an addon's answer, and as what: one that answers oddly must not spoil the rest.
+ANSWERED = {"title": str, "description": str, "fileIdx": int, "behaviorHints": dict, "seeders": (int, float, str), "size": (int, float, str)}
+
+
 def ask_stremio(src, want):
     sid = want["id"] if want["type"] == "movie" else f"{want['id']}:{want['season']}:{want['episode']}"
     body = fetch_json(f"{src['url']}/stream/{want['type']}/{sid}.json")
@@ -503,7 +528,7 @@ def ask_stremio(src, want):
         url = s.get("url") if isinstance(s.get("url"), str) and s["url"].startswith(("http://", "https://")) else None
         if not h and not url:
             continue
-        item = {k: s[k] for k in ("title", "description", "fileIdx", "behaviorHints", "seeders", "size") if s.get(k) is not None}
+        item = {k: s[k] for k, kind in ANSWERED.items() if isinstance(s.get(k), kind) and not isinstance(s[k], bool)}
         item.update({"name": f"{src['name']} {s.get('name') or ''}".strip(), "provider": src["name"]})
         item["infoHash" if h else "url"] = h or url
         # The trackers it names: with them the swarm is found seconds sooner.
@@ -683,7 +708,11 @@ class Run:
 
         threading.Thread(target=look, daemon=True).start()
         now = time.monotonic()
-        rows = [dict(r) for r in q("SELECT * FROM sources WHERE enabled=1")]
+        rows = {}
+        for r in q("SELECT * FROM sources WHERE enabled=1 ORDER BY id"):
+            if not own_addon(r["url"] or ""):
+                rows.setdefault((r["kind"], source_spot(r["url"] or "")), dict(r))   # the same one twice is asked once
+        rows = list(rows.values())
         self.asked = rows
         # Three failures in a row rest a source for five minutes, so a dead one never slows a search.
         self.failed = [r["name"] for r in rows if hub_health.get(r["id"], {}).get("rest", 0) >= now]
@@ -1823,14 +1852,19 @@ class Handler(BaseHTTPRequestHandler):
         kind = text(b, "kind", 12)
         if kind not in KINDS or kind == "archive":
             raise Fail(400, "bad_kind")
-        url = text(b, "url", 6000).replace("stremio://", "https://").rstrip("/")
-        url = re.sub(r"/manifest\.json$", "", url)
+        url = source_address(text(b, "url", 6000))
         if urllib.parse.urlsplit(url).scheme not in ("http", "https") or not urllib.parse.urlsplit(url).hostname:
             raise Fail(400, "bad_url")
         key = text(b, "key", 200, required=False)
         if q("SELECT COUNT(*) AS n FROM sources", one=True)["n"] >= MAX_SOURCES:
             raise Fail(409, "too_many_sources")
-        if q("SELECT id FROM sources WHERE url=?", (url,), one=True):
+        if own_addon(url):
+            raise Fail(409, "own_addon")
+
+        def there():
+            return any(source_spot(r["url"] or "") == source_spot(url) for r in q("SELECT url FROM sources"))
+
+        if there():
             raise Fail(409, "source_exists")
         try:
             name, count = test_source(kind, url, key)
@@ -1839,9 +1873,12 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, ValueError, AttributeError):
             raise Fail(400, "source_unreachable")
         name = text(b, "name", 40, required=False) or name
-        q("INSERT INTO sources(name,kind,url,apikey,enabled,indexers,added) VALUES(?,?,?,?,1,?,?)",
-          (name, kind, url, key, count, now_ms()))
         with hub_lock:
+            # Tapped twice, or from two phones, while the first was still being tried.
+            if there():
+                raise Fail(409, "source_exists")
+            q("INSERT INTO sources(name,kind,url,apikey,enabled,indexers,added) VALUES(?,?,?,?,1,?,?)",
+              (name, kind, url, key, count, now_ms()))
             hub_runs.clear()
         self.send_json(201, self.sources_payload(acc))
 

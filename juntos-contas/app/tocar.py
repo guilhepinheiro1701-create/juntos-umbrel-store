@@ -114,6 +114,16 @@ def offered(streams, want, dubbed, quality, device, light):
     """Every release this device can open, best first, for a person to choose from."""
     movie, best = want["type"] == "movie", {}
     got = [o for o in map(read, streams) if key(o) and (o["seeders"] is None or o["seeders"] > 0)]
+    # Two sources tell of one torrent, and only one of them says which file it is: to a person that is one release.
+    files = {}
+    for o in got:
+        if o["hash"] and o["index"] is not None:
+            files.setdefault(o["hash"], set()).add(o["index"])
+    for o in got:
+        if o["hash"] and o["index"] is None and len(files.get(o["hash"], ())) == 1:
+            twin = next(t for t in got if t["hash"] == o["hash"] and t["index"] is not None)
+            twin["dubbed"], twin["seeders"] = twin["dubbed"] or o["dubbed"], max(twin["seeders"] or 0, o["seeders"] or 0) or None
+            o["junk"] = True
     for o in sorted(got, key=lambda o: -score(o, dubbed, quality, device, movie) - lightness(o, light, movie)):
         if not o["junk"] and not any(rx.search(o["text"]) for rx in CANNOT.get(device, ())):
             best.setdefault(pick_of(o), o)

@@ -79,12 +79,20 @@ TITLES = {
     "tt0000003": [(DTS, "Filme 1080p DTS-HD MA", 900), (GOOD, "Filme 720p AAC", 30)],
     "tt0000004": [(DEAD, "Filme 1080p", 900)],
     "tt0000005": [],
+    "tt0000006": [(DUB, "Filme 1080p Dublado", 20), (GOOD, "Filme 720p", 40)],
 }
+ASKED = []
 
 
 class Addon(Quiet):
     def do_GET(self):
         ref = re.search(r"tt\d+", self.path)
+        if self.path.endswith("/manifest.json"):
+            return self.reply(json.dumps({"name": "Repetido", "resources": ["stream"]}).encode())
+        ASKED.append(self.path)
+        if "/torto/" in self.path and "tt0000006" in self.path:   # an addon that answers oddly
+            return self.reply(json.dumps({"streams": [None, 7, {"infoHash": GOOD, "title": ["x"], "behaviorHints": [1], "fileIdx": "0", "sources": None},
+                                                      {"infoHash": DUB, "title": "Filme 1080p\n👤 9", "fileIdx": 1}]}).encode())
         rows = TITLES.get(ref.group(), []) if ref else []
         self.reply(json.dumps({"streams": [{"name": "x", "title": f"{t}\n👤 {n} 💾 2 GB", "infoHash": k} for k, t, n in rows]}).encode())
 
@@ -187,6 +195,41 @@ class Play(unittest.TestCase):
         self.assertEqual(self.play("tt0000005")["stage"], "none")
         self.assertEqual({k: v for k, v in self.play("tt0000005")["sources"].items() if k != "why"}, {"own": 1, "found": 0, "failed": []})
         self.assertEqual(self.play("tt0000004")["stage"], "none")
+
+    def test_the_same_addon_twice(self):
+        base, here = f"http://127.0.0.1:{ADDON}", f"http://127.0.0.1:{PORT}"
+        for again in (f"{base}/manifest.json", f"HTTP://127.0.0.1:{ADDON}/configure", f" {base}/ "):
+            self.assertEqual(call("POST", "/sources", {"kind": "stremio", "url": again}, self.token), (409, {"error": "source_exists"}))
+        own = call("GET", "/sources", token=self.token)[1]["addon"]
+        self.assertEqual(call("POST", "/sources", {"kind": "stremio", "url": here + own}, self.token), (409, {"error": "own_addon"}))
+        # Two taps at once, and one of them wins.
+        got = []
+        taps = [threading.Thread(target=lambda: got.append(call("POST", "/sources", {"kind": "stremio", "url": base + "/torto"}, self.token)[0])) for _ in range(4)]
+        [t.start() for t in taps]
+        [t.join() for t in taps]
+        self.assertEqual(sorted(got), [201, 409, 409, 409])
+        # What an older version let in: the same one again, and this server itself.
+        db = sqlite3.connect(os.path.join(self.dir.name, "contas.db"), timeout=10)
+        cols = "name,kind,url,apikey,enabled,indexers,added"
+        for url in (base + "/", here + own.removesuffix("/manifest.json")):
+            db.execute(f"INSERT INTO sources({cols}) VALUES('velho','stremio',?,NULL,1,1,0)", (url,))
+        db.commit()
+        ASKED.clear()
+        try:
+            t0, q = time.monotonic(), {"type": "movie", "id": "tt0000006", "wait": 10}
+            while True:
+                r = call("GET", "/options?" + urllib.parse.urlencode(q), token=self.token)[1]
+                if r["done"]:
+                    break
+                q["after"] = r["seen"]
+            self.assertLess(time.monotonic() - t0, 5)
+            self.assertEqual(sorted(p for p in ASKED if "tt0000006" in p), ["/stream/movie/tt0000006.json", "/torto/stream/movie/tt0000006.json"])
+            self.assertEqual(len(r["options"]), 2, r)
+            self.assertEqual([o["dubbed"] for o in r["options"] if o["quality"] == "1080p"], [True])
+        finally:
+            db.execute("DELETE FROM sources WHERE name='velho' OR url LIKE '%/torto'")
+            db.commit()
+            db.close()
 
     def test_only_signed_in(self):
         self.assertEqual(call("GET", "/play?type=movie&id=tt0000001")[0], 401)
